@@ -9,12 +9,14 @@ import {
   Download,
   FolderOpen,
   LayoutGrid,
+  Moon,
   Package,
   Plus,
   Radio,
   Save,
   Search,
   Server,
+  Sun,
   Trash2,
   Upload,
   UserCheck,
@@ -30,6 +32,7 @@ import { useCopilotStore } from '@/store/useCopilotStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
 import { useStudioStore } from '@/store/useStudioStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const ROLE_BADGE: Record<string, { label: string; cls: string }> = {
   admin: { label: '管理员', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
@@ -73,6 +76,8 @@ export function TopHeader({
   const sourceLabel = useStudioStore((s) => s.sourceLabel);
   const liveState = useStudioStore((s) => s.liveState);
   const setShowOpenSourceModal = useStudioStore((s) => s.setShowOpenSourceModal);
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   const [openMenu, setOpenMenu] = useState<'none' | 'panels' | 'layouts'>('none');
   const [savedLayouts, setSavedLayouts] = useState<SavedLayoutRecord[]>([]);
@@ -106,7 +111,7 @@ export function TopHeader({
   };
 
   return (
-    <header className="h-[38px] shrink-0 bg-surface-900 border-b border-surface-700 px-2.5 flex items-center justify-between gap-2 relative z-[160]">
+    <header className="h-[44px] shrink-0 bg-surface-900 border-b border-surface-700 px-3 flex items-center justify-between gap-2 relative z-[160]">
       {/* Left Brand + Foxglove Studio Command Menus */}
       <div className="flex items-center gap-1.5 min-w-0" ref={menuRef}>
         <button
@@ -373,8 +378,22 @@ export function TopHeader({
         )}
       </div>
 
-      {/* Right Precision Telemetry & Platform Controls */}
+        {/* Right Precision Telemetry & Platform Controls */}
       <div className="flex items-center gap-1.5 text-[11px] shrink-0">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="flex items-center gap-1 px-2 py-1 rounded bg-surface-850 hover:bg-surface-800 border border-surface-700 text-zinc-200 transition-colors"
+          title={theme === 'dark' ? '切换至亮色模式' : '切换至暗色模式'}
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-3.5 h-3.5 text-amber-400" />
+          ) : (
+            <Moon className="w-3.5 h-3.5 text-violet-500" />
+          )}
+          <span className="hidden sm:inline">{theme === 'dark' ? '亮色' : '暗色'}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setShowObservabilityModal(true)}

@@ -11,8 +11,10 @@ import {
 import { FoxgloveLiveClient, type LiveConnectionState } from '@/core/FoxgloveLiveClient';
 import { masterClock } from '@/core/MasterClock';
 import type { PointCloudColorMode } from '@/core/PointCloudLayer';
+import { encodeRos2JointState, encodeRos2PointCloud2 } from '@/core/Ros2CdrDecoder';
 import { TimelineBuffer } from '@/core/TimelineBuffer';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
+import type { DecodedPointCloudPayload } from '@/workers/types';
 import { getEpisodeWorker } from '@/workers/workerClient';
 
 interface StudioStoreState {
@@ -28,6 +30,7 @@ interface StudioStoreState {
   // 3D Layer Controls
   showPointCloud: boolean;
   pointCloudColorMode: PointCloudColorMode;
+  decodedPointCloud: DecodedPointCloudPayload | null;
   showTfTree: boolean;
   localMeshUrls: Record<string, string>;
 
@@ -135,8 +138,13 @@ async function buildRealSampleMcapArrayBuffer(): Promise<ArrayBuffer> {
 
   const jointSchemaId = await writer.registerSchema({
     name: 'sensor_msgs/msg/JointState',
-    encoding: 'jsonschema',
-    data: enc.encode(JSON.stringify({ type: 'object' })),
+    encoding: 'ros2msg',
+    data: enc.encode('std_msgs/Header header\nstring[] name\nfloat64[] position\nfloat64[] velocity\nfloat64[] effort\n'),
+  });
+  const pcSchemaId = await writer.registerSchema({
+    name: 'sensor_msgs/msg/PointCloud2',
+    encoding: 'ros2msg',
+    data: enc.encode('std_msgs/Header header\nuint32 height\nuint32 width\nsensor_msgs/PointField[] fields\nbool is_bigendian\nuint32 point_step\nuint32 row_step\nuint8[] data\nbool is_dense\n'),
   });
   const logSchemaId = await writer.registerSchema({
     name: 'rcl_interfaces/msg/Log',
@@ -147,13 +155,19 @@ async function buildRealSampleMcapArrayBuffer(): Promise<ArrayBuffer> {
   const obsCh = await writer.registerChannel({
     schemaId: jointSchemaId,
     topic: '/observation/state',
-    messageEncoding: 'json',
+    messageEncoding: 'cdr',
     metadata: new Map(),
   });
   const actCh = await writer.registerChannel({
     schemaId: jointSchemaId,
     topic: '/action',
-    messageEncoding: 'json',
+    messageEncoding: 'cdr',
+    metadata: new Map(),
+  });
+  const pcCh = await writer.registerChannel({
+    schemaId: pcSchemaId,
+    topic: '/camera/depth/points',
+    messageEncoding: 'cdr',
     metadata: new Map(),
   });
   const logCh = await writer.registerChannel({
@@ -200,15 +214,49 @@ async function buildRealSampleMcapArrayBuffer(): Promise<ArrayBuffer> {
       sequence: i,
       logTime: ns,
       publishTime: ns,
-      data: enc.encode(JSON.stringify({ name: jointNames, position: obsPos })),
+      data: encodeRos2JointState({ stampSec: t, names: jointNames, positions: obsPos }),
     });
     await writer.addMessage({
       channelId: actCh,
       sequence: i,
       logTime: ns,
       publishTime: ns,
-      data: enc.encode(JSON.stringify({ name: jointNames, position: actPos })),
+      data: encodeRos2JointState({ stampSec: t, names: jointNames, positions: actPos }),
     });
+
+    // Write a genuine binary ROS 2 CDR PointCloud2 frame (4,800 XYZ+RGB points) at t=0
+    if (i === 0) {
+      const ptCount = 4800;
+      const xyz = new Float32Array(ptCount * 3);
+      const rgb = new Uint8Array(ptCount * 3);
+      for (let p = 0; p < ptCount; p++) {
+        const gx = (p % 80) / 79;
+        const gy = Math.floor(p / 80) / 59;
+        const x = 0.2 + gx * 0.62;
+        const y = -0.38 + gy * 0.76;
+        const inCube = Math.abs(x - 0.46) < 0.055 && Math.abs(y) < 0.055;
+        const inBin = Math.abs(x - 0.52) < 0.09 && Math.abs(y - 0.22) < 0.09;
+        const z = inCube ? 0.095 : inBin ? 0.065 : 0.008 + Math.sin(gx * 8) * 0.003;
+        xyz[p * 3] = x;
+        xyz[p * 3 + 1] = y;
+        xyz[p * 3 + 2] = z;
+        rgb[p * 3] = inCube ? 249 : inBin ? 56 : 139;
+        rgb[p * 3 + 1] = inCube ? 115 : inBin ? 189 : 92;
+        rgb[p * 3 + 2] = inCube ? 22 : inBin ? 248 : 246;
+      }
+      await writer.addMessage({
+        channelId: pcCh,
+        sequence: 0,
+        logTime: ns,
+        publishTime: ns,
+        data: encodeRos2PointCloud2({
+          stampSec: t,
+          frameId: 'panda_link0',
+          xyz,
+          rgb,
+        }),
+      });
+    }
 
     if (i === 0 || i === 225 || i === 275) {
       const msg =
@@ -250,6 +298,7 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
 
   showPointCloud: false,
   pointCloudColorMode: 'height',
+  decodedPointCloud: null,
   showTfTree: false,
   localMeshUrls: {},
 
@@ -361,8 +410,19 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
           bufferVersion: s.bufferVersion + 1,
         }));
 
-        set({ localMeshUrls: nextMeshes, openingLocal: false, showOpenSourceModal: false });
-        get().syncFromActiveBuffer('local_mcap', `本地 MCAP · ${mcapFile.name}`, result.topics, result.diagnostics);
+        set({
+          localMeshUrls: nextMeshes,
+          decodedPointCloud: result.pointCloud ?? null,
+          ...(result.pointCloud ? { showPointCloud: true, pointCloudColorMode: 'rgb' } : {}),
+          openingLocal: false,
+          showOpenSourceModal: false,
+        });
+        get().syncFromActiveBuffer(
+          'local_mcap',
+          `本地 MCAP (CDR) · ${mcapFile.name}`,
+          result.topics,
+          result.diagnostics,
+        );
         return;
       }
 

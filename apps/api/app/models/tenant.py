@@ -60,6 +60,27 @@ class OrganizationMember(Base):
     )
 
 
+class OrganizationInvite(Base):
+    __tablename__ = "org_invites"
+    __table_args__ = (Index("idx_org_invites_token", "token", unique=True),)
+
+    id: Mapped[str] = uuid_pk()
+    org_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    invite_role: Mapped[str] = mapped_column(String(32), default="reviewer", nullable=False)
+    token: Mapped[str] = mapped_column(String(64), nullable=False)
+    invited_by: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class Project(Base, TimestampMixin):
     __tablename__ = "projects"
     __table_args__ = (Index("idx_projects_org_slug", "org_id", "slug", unique=True),)

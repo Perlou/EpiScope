@@ -27,6 +27,11 @@ export class SceneEngine {
   public readonly pointCloud: PointCloudLayer;
   public readonly tfTree: TfTreeLayer;
 
+  private floorMat: THREE.MeshStandardMaterial | null = null;
+  private pedestalMat: THREE.MeshStandardMaterial | null = null;
+  private gridHelper: THREE.GridHelper | null = null;
+  private hemiLight: THREE.HemisphereLight | null = null;
+
   private readonly resizeObserver: ResizeObserver;
   private rafId: number | null = null;
   private disposed = false;
@@ -95,6 +100,7 @@ export class SceneEngine {
 
   private setupEnvironment(): void {
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
+    this.hemiLight = hemi;
     this.scene.add(hemi);
 
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
@@ -122,6 +128,7 @@ export class SceneEngine {
       roughness: 0.92,
       metalness: 0.08,
     });
+    this.floorMat = floorMat;
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.001;
@@ -129,6 +136,7 @@ export class SceneEngine {
     this.scene.add(floor);
 
     const grid = new THREE.GridHelper(4, 24, 0x2a2f3e, 0x171a23);
+    this.gridHelper = grid;
     this.scene.add(grid);
 
     // Subtle world origin triad
@@ -137,13 +145,39 @@ export class SceneEngine {
     this.scene.add(axes);
 
     // Tabletop pick-and-place target pedestal visual cue
-    const pedestal = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.012, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }),
-    );
+    const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+    this.pedestalMat = pedestalMat;
+    const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.012, 0.18), pedestalMat);
     pedestal.position.set(0.45, 0.006, 0.0);
     pedestal.receiveShadow = true;
     this.scene.add(pedestal);
+  }
+
+  public setTheme(theme: 'dark' | 'light'): void {
+    const isLight = theme === 'light';
+    const bgHex = isLight ? 0xeef2f7 : 0x0b0d12;
+    this.scene.background = new THREE.Color(bgHex);
+    this.scene.fog = new THREE.Fog(bgHex, 4.2, 10.5);
+    if (this.floorMat) {
+      this.floorMat.color.setHex(isLight ? 0xe4eaf3 : 0x0e1016);
+    }
+    if (this.pedestalMat) {
+      this.pedestalMat.color.setHex(isLight ? 0xcbd5e1 : 0x1e293b);
+    }
+    if (this.hemiLight) {
+      this.hemiLight.intensity = isLight ? 1.15 : 0.85;
+    }
+    if (this.gridHelper) {
+      this.scene.remove(this.gridHelper);
+      this.gridHelper.geometry.dispose();
+    }
+    this.gridHelper = new THREE.GridHelper(
+      4,
+      24,
+      isLight ? 0xb6c2d4 : 0x32394b,
+      isLight ? 0xd4dde9 : 0x1b202c,
+    );
+    this.scene.add(this.gridHelper);
   }
 
   public async loadEpisodeRobot(

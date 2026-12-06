@@ -2,15 +2,17 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect, text
+from sqlalchemy import func, inspect, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.database import engine
+from app.core.database import engine, get_db
+from app.core.metrics import metrics_registry
 from app.core.redis import cache_client
 from app.core.storage import storage_client
-from app.models import Base
+from app.models import Base, Episode, IngestJob, Organization, VlmQaJob
 from app.routers import (
     agent,
     auth,
@@ -83,7 +85,32 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         elapsed_ms = (time.perf_counter() - t0) * 1000
         response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
+        metrics_registry.observe_http(
+            request.method, request.url.path, response.status_code, elapsed_ms
+        )
         return response
+
+    @app.get("/metrics", include_in_schema=False)
+    @app.get(f"{settings.api_v1_prefix}/metrics", tags=["Observability"])
+    async def prometheus_metrics(db: AsyncSession = Depends(get_db)) -> Response:
+        gauges = {
+            "episcope_episodes_total": int(
+                (await db.execute(select(func.count(Episode.id)))).scalar_one()
+            ),
+            "episcope_organizations_total": int(
+                (await db.execute(select(func.count(Organization.id)))).scalar_one()
+            ),
+            "episcope_ingest_jobs_total": int(
+                (await db.execute(select(func.count(IngestJob.id)))).scalar_one()
+            ),
+            "episcope_vlm_qa_jobs_total": int(
+                (await db.execute(select(func.count(VlmQaJob.id)))).scalar_one()
+            ),
+        }
+        return Response(
+            content=metrics_registry.render_prometheus(gauges),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
 
     prefix = settings.api_v1_prefix
     app.include_router(health.router, prefix=prefix)

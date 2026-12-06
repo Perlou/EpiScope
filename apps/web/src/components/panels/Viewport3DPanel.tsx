@@ -6,6 +6,7 @@ import { SceneEngine, type CameraPreset } from '@/core/SceneEngine';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
 import { subscribeLiveJointPose, useStudioStore } from '@/store/useStudioStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const PRESETS: Array<{ id: CameraPreset; label: string }> = [
   { id: 'isometric', label: '等轴' },
@@ -33,11 +34,13 @@ export function Viewport3DPanel() {
   const setShowPointCloud = useStudioStore((s) => s.setShowPointCloud);
   const pointCloudColorMode = useStudioStore((s) => s.pointCloudColorMode);
   const setPointCloudColorMode = useStudioStore((s) => s.setPointCloudColorMode);
+  const decodedPointCloud = useStudioStore((s) => s.decodedPointCloud);
   const showTfTree = useStudioStore((s) => s.showTfTree);
   const setShowTfTree = useStudioStore((s) => s.setShowTfTree);
   const localMeshUrls = useStudioStore((s) => s.localMeshUrls);
   const liveState = useStudioStore((s) => s.liveState);
   const liveInfo = useStudioStore((s) => s.liveInfo);
+  const theme = useThemeStore((s) => s.theme);
 
   const [highlight, setHighlight] = useState<HighlightEvent>({
     jointName: null,
@@ -54,6 +57,7 @@ export function Viewport3DPanel() {
     const engine = new SceneEngine(el, ({ fps, drawCalls }) => {
       setSceneMetrics(fps, drawCalls);
     });
+    engine.setTheme(useThemeStore.getState().theme);
     engineRef.current = engine;
 
     const unsubTick = masterClock.subscribeTick((sample) => {
@@ -125,11 +129,23 @@ export function Viewport3DPanel() {
   }, [pointCloudColorMode]);
 
   useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (decodedPointCloud && decodedPointCloud.pointCount > 0) {
+      engine.pointCloud.setPointCloud(decodedPointCloud.xyz, decodedPointCloud.rgb);
+    }
+  }, [decodedPointCloud]);
+
+  useEffect(() => {
     engineRef.current?.tfTree.setVisible(showTfTree);
   }, [showTfTree]);
 
+  useEffect(() => {
+    engineRef.current?.setTheme(theme);
+  }, [theme]);
+
   return (
-    <div className="relative h-full w-full bg-[#0b0d12] overflow-hidden">
+    <div className="relative h-full w-full bg-surface-950 overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top-left floating Foxglove/Rerun precision HUD pill */}

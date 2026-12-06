@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels:
+    app: episcope-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: episcope-worker
+  template:
+    metadata:
+      labels:
+        app: episcope-worker
+    spec:
+      containers:
+        - name: worker
+          image: "{{ .Values.image.api.repository }}:{{ .Values.image.api.tag }}"
+          imagePullPolicy: {{ .Values.image.api.pullPolicy }}
+          command: ["python", "-m", "app.worker"]
+          env:
+            - name: STORAGE_BACKEND
+              value: "s3"
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "8Gi"

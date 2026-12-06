@@ -5,6 +5,7 @@ import { masterClock } from '@/core/MasterClock';
 import { PlotController } from '@/core/PlotController';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { useStudioStore } from '@/store/useStudioStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const EXPR_PRESETS = ['vel(obs[2])', 'act[4] - obs[4]', 'abs(act[2] - obs[2])'];
 
@@ -25,6 +26,7 @@ export function JointCurvePanel() {
   const customExpressions = useStudioStore((s) => s.customExpressions);
   const addCustomExpression = useStudioStore((s) => s.addCustomExpression);
   const removeCustomExpression = useStudioStore((s) => s.removeCustomExpression);
+  const theme = useThemeStore((s) => s.theme);
 
   const [exprInput, setExprInput] = useState('');
   const [exprError, setExprError] = useState<string | null>(null);
@@ -36,6 +38,7 @@ export function JointCurvePanel() {
     const controller = new PlotController(el, (t) => {
       masterClock.seek(t);
     });
+    controller.setTheme(useThemeStore.getState().theme);
     controllerRef.current = controller;
 
     const unsubTick = masterClock.subscribeTick((sample) => {
@@ -66,6 +69,10 @@ export function JointCurvePanel() {
       controllerRef.current = null;
     };
   }, [setSelectedJointIndices]);
+
+  useEffect(() => {
+    controllerRef.current?.setTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     const controller = controllerRef.current;

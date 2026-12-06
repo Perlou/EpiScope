@@ -18,13 +18,19 @@ from app.schemas.enterprise import (
     InvoiceOut,
     LicenseActivateRequest,
     LicenseIssueDemoRequest,
+    MemberRoleUpdate,
     OrganizationCreate,
     OrganizationOut,
+    OrgInviteCreate,
+    OrgInviteOut,
+    OrgMemberOut,
     PlanChangeRequest,
     ProjectCreate,
     ProjectOut,
+    SsoConfigOut,
+    SsoConfigUpdate,
 )
-from app.services import enterprise_service
+from app.services import enterprise_service, sso_team_service
 
 router = APIRouter(prefix="/enterprise", tags=["Enterprise & Billing"])
 
@@ -246,3 +252,64 @@ async def stripe_webhook(
 ) -> dict[str, Any]:
     raw_body = await request.body()
     return await enterprise_service.handle_stripe_webhook(db, raw_body, stripe_signature)
+
+
+@router.get("/members")
+async def list_members(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    org = await enterprise_service.get_or_bootstrap_primary_org(db, current_user)
+    return await sso_team_service.list_org_members_and_invites(db, org.id)
+
+
+@router.post("/invites", response_model=OrgInviteOut, status_code=status.HTTP_201_CREATED)
+async def create_invite(
+    req: OrgInviteCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+) -> OrgInviteOut:
+    org = await enterprise_service.get_or_bootstrap_primary_org(db, current_user)
+    inv = await sso_team_service.create_org_invite(db, org, current_user, req)
+    return OrgInviteOut.model_validate(inv)
+
+
+@router.patch("/members/{member_id}/role", response_model=OrgMemberOut)
+async def change_member_role(
+    member_id: str,
+    req: MemberRoleUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+) -> OrgMemberOut:
+    org = await enterprise_service.get_or_bootstrap_primary_org(db, current_user)
+    return await sso_team_service.update_member_role(db, org.id, member_id, req.role)
+
+
+@router.delete("/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_member(
+    member_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+) -> Response:
+    org = await enterprise_service.get_or_bootstrap_primary_org(db, current_user)
+    await sso_team_service.remove_org_member(db, org.id, member_id, current_user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/sso", response_model=SsoConfigOut)
+async def get_sso(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SsoConfigOut:
+    org = await enterprise_service.get_or_bootstrap_primary_org(db, current_user)
+    return sso_team_service.get_sso_config(org)
+
+
+@router.put("/sso", response_model=SsoConfigOut)
+async def update_sso(
+    req: SsoConfigUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+) -> SsoConfigOut:
+    org = await enterprise_service.get_or_bootstrap_primary_org(db, current_user)
+    return await sso_team_service.update_sso_config(db, org, req)

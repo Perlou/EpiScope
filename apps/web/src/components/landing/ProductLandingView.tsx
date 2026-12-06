@@ -6,12 +6,15 @@ import {
   Cpu,
   HardDrive,
   Layers,
+  Moon,
   Search,
   ShieldCheck,
   Sparkles,
+  Sun,
   Terminal,
   Zap,
 } from 'lucide-react';
+import { useThemeStore } from '@/store/useThemeStore';
 
 interface ProductLandingViewProps {
   onEnterStudio: () => void;
@@ -128,34 +131,49 @@ export function ProductLandingView({
   onOpenEnterpriseBilling,
   onOpenLocalSource,
 }: ProductLandingViewProps) {
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
+
   return (
-    <div className="h-screen w-screen overflow-y-auto bg-[#07080c] text-zinc-100 selection:bg-violet-500/30">
+    <div className="h-screen w-screen overflow-y-auto bg-surface-950 text-zinc-100 selection:bg-violet-500/30">
       {/* Sticky Commercial Header */}
-      <nav className="sticky top-0 z-50 bg-[#07080c]/85 backdrop-blur-md border-b border-surface-800">
+      <nav className="sticky top-0 z-50 bg-surface-900/90 backdrop-blur-md border-b border-surface-700">
         <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-md bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-600/30">
               <Box className="w-4 h-4 text-white" />
             </div>
-            <span className="font-semibold tracking-tight text-sm text-white">EpiScope</span>
+            <span className="font-semibold tracking-tight text-sm text-zinc-100">EpiScope</span>
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
               2.0 Enterprise
             </span>
           </div>
 
           <div className="hidden md:flex items-center gap-6 text-xs text-zinc-400">
-            <a href="#capabilities" className="hover:text-white transition-colors">
+            <a href="#capabilities" className="hover:text-zinc-100 transition-colors">
               核心能力
             </a>
-            <a href="#sdk" className="hover:text-white transition-colors">
+            <a href="#sdk" className="hover:text-zinc-100 transition-colors">
               Python SDK &amp; CLI
             </a>
-            <a href="#pricing" className="hover:text-white transition-colors">
+            <a href="#pricing" className="hover:text-zinc-100 transition-colors">
               商业定价
             </a>
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-surface-850 hover:bg-surface-800 border border-surface-700 text-xs text-zinc-200 transition-colors"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-3.5 h-3.5 text-amber-400" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-violet-500" />
+              )}
+              <span>{theme === 'dark' ? '亮色' : '暗色'}</span>
+            </button>
             <button
               type="button"
               onClick={onOpenSignup}
@@ -190,7 +208,7 @@ export function ProductLandingView({
             <span>对标 Foxglove 与 Rerun · 专为具身智能（Embodied AI）与 VLA 数据闭环打造</span>
           </div>
 
-          <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-white max-w-4xl mx-auto leading-tight">
+          <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-zinc-100 max-w-4xl mx-auto leading-tight">
             让每一条机器人遥操作轨迹，
             <br />
             <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-sky-400 bg-clip-text text-transparent">
@@ -233,7 +251,7 @@ export function ProductLandingView({
                 key={stat.label}
                 className="p-4 rounded-lg bg-surface-900/70 border border-surface-800 text-center"
               >
-                <div className="text-xl md:text-2xl font-mono font-bold text-white">{stat.val}</div>
+                <div className="text-xl md:text-2xl font-mono font-bold text-zinc-100">{stat.val}</div>
                 <div className="text-[11px] text-zinc-400 mt-1">{stat.label}</div>
               </div>
             ))}
@@ -244,7 +262,7 @@ export function ProductLandingView({
       {/* Capabilities Grid */}
       <section id="capabilities" className="max-w-7xl mx-auto px-6 py-16 space-y-8">
         <div className="text-center space-y-2">
-          <h2 className="text-2xl font-bold text-white">全栈企业级具身数据基础设施</h2>
+          <h2 className="text-2xl font-bold text-zinc-100">全栈企业级具身数据基础设施</h2>
           <p className="text-xs md:text-sm text-zinc-400">
             从数采机台边缘上传、人工与 VLM 双层质检，到 PyTorch / LeRobot 不可变训练版本拉取的一站式闭环
           </p>
@@ -277,7 +295,7 @@ export function ProductLandingView({
               <Terminal className="w-4 h-4" />
               <span>episcope-sdk v2.0</span>
             </div>
-            <h2 className="text-2xl font-bold text-white">
+            <h2 className="text-2xl font-bold text-zinc-100">
               两行 Python 代码，直连算法训练集群与边缘采数机台
             </h2>
             <p className="text-xs md:text-sm text-zinc-400 leading-relaxed">
@@ -285,14 +303,14 @@ export function ProductLandingView({
             </p>
           </div>
 
-          <div className="lg:col-span-7 rounded-xl bg-[#0b0d14] border border-surface-700 overflow-hidden shadow-2xl">
-            <div className="px-4 py-2 bg-surface-900 border-b border-surface-800 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+          <div className="lg:col-span-7 rounded-xl bg-surface-900 border border-surface-700 overflow-hidden shadow-2xl">
+            <div className="px-4 py-2 bg-surface-850 border-b border-surface-700 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500/70" />
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500/70" />
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/70" />
               <span className="ml-2">train_vla_pipeline.py &amp; episcope-cli</span>
             </div>
-            <pre className="p-4 text-[11.5px] font-mono text-zinc-200 overflow-x-auto leading-relaxed">
+            <pre className="p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed">
 {`# 1. 边缘数采机台命令行一键分片上传 & 自然语言语义搜帧
 $ episcope upload ./teleop_ep042.parquet --api-key epi_live_xxxx
 $ episcope search "夹爪滑脱或速度突变碰撞" --top-k 5
@@ -311,7 +329,7 @@ ds.download_to_dir("./datasets/franka_clean")`}
       {/* Commercial Pricing Matrix */}
       <section id="pricing" className="max-w-7xl mx-auto px-6 py-16 space-y-8">
         <div className="text-center space-y-2">
-          <h2 className="text-2xl font-bold text-white">透明可预测的商业定价体系</h2>
+          <h2 className="text-2xl font-bold text-zinc-100">透明可预测的商业定价体系</h2>
           <p className="text-xs md:text-sm text-zinc-400">
             个人本地拖拽永久免费；团队按席位自助订阅（支持支付宝 / 微信 / Stripe），主机厂支持 K8s 私有化年费授权
           </p>
@@ -329,7 +347,7 @@ ds.download_to_dir("./datasets/franka_clean")`}
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-white">{tier.name}</span>
+                  <span className="text-sm font-semibold text-zinc-100">{tier.name}</span>
                   {tier.highlight && (
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500 text-white font-medium">
                       主力推荐
@@ -337,7 +355,7 @@ ds.download_to_dir("./datasets/franka_clean")`}
                   )}
                 </div>
                 <div>
-                  <span className="text-2xl font-mono font-bold text-white">{tier.price}</span>
+                  <span className="text-2xl font-mono font-bold text-zinc-100">{tier.price}</span>
                   <span className="text-xs text-zinc-400 ml-1">{tier.unit}</span>
                 </div>
                 <p className="text-[11.5px] text-zinc-400">{tier.desc}</p>

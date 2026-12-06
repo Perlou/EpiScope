@@ -339,12 +339,19 @@ const workerApi: EpisodeWorkerApi = {
     rawBuffer: ArrayBuffer,
   ): Promise<LocalMcapWorkerResult> {
     const parsed = parseMcapBytes(fileName, rawBuffer);
-    return Comlink.transfer(parsed, [
+    const transfers: Transferable[] = [
       parsed.payload.timestamps.buffer,
       parsed.payload.frameIndices.buffer,
       parsed.payload.obsState.buffer,
       parsed.payload.action.buffer,
-    ]);
+    ];
+    if (parsed.pointCloud?.xyz) {
+      transfers.push(parsed.pointCloud.xyz.buffer);
+    }
+    if (parsed.pointCloud?.rgb) {
+      transfers.push(parsed.pointCloud.rgb.buffer);
+    }
+    return Comlink.transfer(parsed, transfers);
   },
 
   async generateMockEpisode(preset: MockEpisodePreset): Promise<SoAEpisodePayload> {

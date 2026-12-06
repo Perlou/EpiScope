@@ -12,6 +12,7 @@ import { useCopilotStore } from '@/store/useCopilotStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
 import { useStudioStore } from '@/store/useStudioStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const ProductLandingView = lazy(() =>
   import('@/components/landing/ProductLandingView').then((m) => ({ default: m.ProductLandingView })),
@@ -60,6 +61,7 @@ export function App() {
   const showOpenSourceModal = useStudioStore((s) => s.showOpenSourceModal);
   const setShowOpenSourceModal = useStudioStore((s) => s.setShowOpenSourceModal);
   const showObservabilityModal = useCopilotStore((s) => s.showObservabilityModal);
+  useThemeStore((s) => s.theme);
 
   const [showLanding, setShowLanding] = useState(() => {
     if (typeof window === 'undefined') return false;

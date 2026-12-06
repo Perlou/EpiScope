@@ -49,6 +49,11 @@ interface AuthStoreState {
     orgName: string;
     planTier?: PlanTier;
   }) => Promise<boolean>;
+  acceptInviteToken: (input: {
+    token: string;
+    username: string;
+    password: string;
+  }) => Promise<boolean>;
   quickLoginRole: (role: UserRole) => Promise<boolean>;
   switchMode: (mode: DataSourceMode) => void;
   setShowLoginModal: (show: boolean) => void;
@@ -140,6 +145,29 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       set({
         authLoading: false,
         authError: err instanceof Error ? err.message : '注册失败',
+      });
+      return false;
+    }
+  },
+
+  acceptInviteToken: async (input) => {
+    set({ authLoading: true, authError: null });
+    try {
+      const resp = await apiClient.acceptOrgInvite(input);
+      localStorage.setItem(TOKEN_STORAGE_KEY, resp.access_token);
+      set({
+        token: resp.access_token,
+        user: resp.user,
+        mode: 'api',
+        apiReachable: true,
+        authLoading: false,
+        showLoginModal: false,
+      });
+      return true;
+    } catch (err) {
+      set({
+        authLoading: false,
+        authError: err instanceof Error ? err.message : '接受邀请失败',
       });
       return false;
     }

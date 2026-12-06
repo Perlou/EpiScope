@@ -121,10 +121,19 @@ export interface MockEpisodePreset {
 
 import type { DiagnosticLogEntry, TopicChannelInfo } from '@/core/DataSourceTypes';
 
+export interface DecodedPointCloudPayload {
+  topic: string;
+  pointCount: number;
+  xyz: Float32Array;
+  rgb: Uint8Array | null;
+}
+
 export interface LocalMcapWorkerResult {
   payload: SoAEpisodePayload;
   topics: TopicChannelInfo[];
   diagnostics: DiagnosticLogEntry[];
+  pointCloud?: DecodedPointCloudPayload | null;
+  compressedImageCount?: number;
 }
 
 export interface EpisodeWorkerApi {

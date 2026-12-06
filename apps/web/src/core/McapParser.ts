@@ -1,12 +1,19 @@
 import { McapStreamReader } from '@mcap/core';
 import type { DiagnosticLogEntry, TopicChannelInfo } from '@/core/DataSourceTypes';
 import { analyzeSoAEpisode } from '@/core/PrecheckAnalyzer';
-import type { SoAEpisodePayload } from '@/workers/types';
+import {
+  decodeRos2CompressedImage,
+  decodeRos2JointState,
+  decodeRos2PointCloud2,
+} from '@/core/Ros2CdrDecoder';
+import type { DecodedPointCloudPayload, SoAEpisodePayload } from '@/workers/types';
 
 export interface ParsedMcapResult {
   payload: SoAEpisodePayload;
   topics: TopicChannelInfo[];
   diagnostics: DiagnosticLogEntry[];
+  pointCloud?: DecodedPointCloudPayload | null;
+  compressedImageCount?: number;
 }
 
 interface RawJointSample {
@@ -18,8 +25,10 @@ interface RawJointSample {
 /**
  * Parses a real binary `.mcap` file using Foxglove's official `@mcap/core` McapStreamReader.
  * - Discovers all MCAP schemas & channels (topics, message counts, Hz, bandwidth).
- * - Decodes JSON joint-state / action / diagnostic messages into SoA Float64Array/Float32Array.
- * - Gracefully handles arbitrary CDR/Protobuf MCAP files by surfacing full channel telemetry.
+ * - Decodes BOTH JSON channels AND binary ROS 2 CDR (`messageEncoding === 'cdr'`) channels:
+ *   - `sensor_msgs/msg/JointState` -> SoA Float64Array/Float32Array kinematics
+ *   - `sensor_msgs/msg/PointCloud2` -> real XYZ Float32Array + RGB Uint8Array point cloud
+ *   - `sensor_msgs/msg/CompressedImage` -> real compressed camera frame telemetry
  */
 export function parseMcapBytes(fileName: string, rawBuffer: ArrayBuffer): ParsedMcapResult {
   const reader = new McapStreamReader({ includeChunks: true });
@@ -42,6 +51,8 @@ export function parseMcapBytes(fileName: string, rawBuffer: ArrayBuffer): Parsed
   const stateSamples: RawJointSample[] = [];
   const actionSamples: RawJointSample[] = [];
   const diagnostics: DiagnosticLogEntry[] = [];
+  let decodedPointCloud: DecodedPointCloudPayload | null = null;
+  let compressedImageCount = 0;
   const decoder = new TextDecoder('utf-8');
 
   let minLogNs: bigint | null = null;
@@ -71,12 +82,61 @@ export function parseMcapBytes(fileName: string, rawBuffer: ArrayBuffer): Parsed
         if (ch.firstNs === null || rec.logTime < ch.firstNs) ch.firstNs = rec.logTime;
         if (ch.lastNs === null || rec.logTime > ch.lastNs) ch.lastNs = rec.logTime;
 
-        if (ch.encoding === 'json' || ch.encoding === 'application/json') {
+        const schema = schemas.get(ch.schemaId);
+        const schemaLower = (schema?.name ?? '').toLowerCase();
+        const topicLower = ch.topic.toLowerCase();
+        const tSec = Number(rec.logTime - (minLogNs ?? rec.logTime)) / 1e9;
+
+        // 1. ROS 2 Binary CDR Decoding
+        if (ch.encoding === 'cdr') {
+          try {
+            if (schemaLower.includes('jointstate') || topicLower.includes('joint')) {
+              const js = decodeRos2JointState(rec.data);
+              if (js.positions.length > 0) {
+                const sample: RawJointSample = {
+                  tSec,
+                  positions: js.positions,
+                  names: js.names.length > 0 ? js.names : undefined,
+                };
+                if (topicLower.includes('action') || topicLower.includes('cmd')) {
+                  actionSamples.push(sample);
+                } else {
+                  stateSamples.push(sample);
+                }
+              }
+            } else if (schemaLower.includes('pointcloud2') || topicLower.includes('point')) {
+              // Decode first/representative real binary PointCloud2 frame for 3D scene rendering
+              if (!decodedPointCloud) {
+                const pc = decodeRos2PointCloud2(rec.data);
+                if (pc.pointCount > 0) {
+                  decodedPointCloud = {
+                    topic: ch.topic,
+                    pointCount: pc.pointCount,
+                    xyz: pc.xyz,
+                    rgb: pc.rgb,
+                  };
+                  diagnostics.push({
+                    id: `cdr-pc-${diagnostics.length + 1}`,
+                    timestampSec: Number(tSec.toFixed(3)),
+                    level: 'INFO',
+                    node: ch.topic,
+                    message: `已原生解码 ROS 2 CDR PointCloud2（${pc.pointCount.toLocaleString()} 点，坐标系 ${pc.frameId}）`,
+                  });
+                }
+              }
+            } else if (schemaLower.includes('compressedimage') || topicLower.includes('compressed')) {
+              const img = decodeRos2CompressedImage(rec.data);
+              if (img.data.byteLength > 0) {
+                compressedImageCount++;
+              }
+            }
+          } catch {
+            // Gracefully skip malformed CDR frames while keeping channel telemetry intact
+          }
+        } else if (ch.encoding === 'json' || ch.encoding === 'application/json') {
+          // 2. JSON MCAP Decoding
           try {
             const obj = JSON.parse(decoder.decode(rec.data)) as Record<string, unknown>;
-            const tSec = Number(rec.logTime - (minLogNs ?? rec.logTime)) / 1e9;
-            const topicLower = ch.topic.toLowerCase();
-
             if (
               Array.isArray(obj.position) ||
               Array.isArray(obj.positions) ||
@@ -135,19 +195,20 @@ export function parseMcapBytes(fileName: string, rawBuffer: ArrayBuffer): Parsed
     const hz = ch.msgCount > 1 && spanSec > 0 ? ch.msgCount / spanSec : ch.msgCount;
     const kbps = spanSec > 0 ? (ch.totalBytes * 8) / 1000 / spanSec : 0;
     const tl = ch.topic.toLowerCase();
-    const kind = tl.includes('action') || tl.includes('cmd')
-      ? 'action'
-      : tl.includes('joint') || tl.includes('state')
-        ? 'joint_state'
-        : tl.includes('point') || tl.includes('lidar')
-          ? 'pointcloud'
-          : tl.includes('tf')
-            ? 'tf'
-            : tl.includes('image') || tl.includes('cam')
-              ? 'image'
-              : tl.includes('diag') || tl.includes('log') || tl.includes('rosout')
-                ? 'diagnostics'
-                : 'generic';
+    const kind =
+      tl.includes('action') || tl.includes('cmd')
+        ? 'action'
+        : tl.includes('joint') || tl.includes('state')
+          ? 'joint_state'
+          : tl.includes('point') || tl.includes('lidar')
+            ? 'pointcloud'
+            : tl.includes('tf')
+              ? 'tf'
+              : tl.includes('image') || tl.includes('cam')
+                ? 'image'
+                : tl.includes('diag') || tl.includes('log') || tl.includes('rosout')
+                  ? 'diagnostics'
+                  : 'generic';
 
     topics.push({
       id: `mcap-ch-${cid}`,
@@ -162,8 +223,14 @@ export function parseMcapBytes(fileName: string, rawBuffer: ArrayBuffer): Parsed
     });
   }
 
-  // Pack joint state samples into SoA TypedArrays (fallback to minimal 2-frame timeline if MCAP has non-JSON binary topics)
-  const samples = stateSamples.length > 0 ? stateSamples : [{ tSec: 0, positions: [0, -0.45, 0, -2.15, 0, 1.72, 0.78, 0.036] }, { tSec: Math.max(totalDurationSec, 1), positions: [0, -0.45, 0, -2.15, 0, 1.72, 0.78, 0.036] }];
+  // Pack joint state samples into SoA TypedArrays
+  const samples =
+    stateSamples.length > 0
+      ? stateSamples
+      : [
+          { tSec: 0, positions: [0, -0.45, 0, -2.15, 0, 1.72, 0.78, 0.036] },
+          { tSec: Math.max(totalDurationSec, 1), positions: [0, -0.45, 0, -2.15, 0, 1.72, 0.78, 0.036] },
+        ];
   const numFrames = samples.length;
   const numJoints = Math.max(samples[0].positions.length, 1);
   const jointNames =
@@ -220,5 +287,11 @@ export function parseMcapBytes(fileName: string, rawBuffer: ArrayBuffer): Parsed
     precheckSummary: summary,
   };
 
-  return { payload, topics, diagnostics };
+  return {
+    payload,
+    topics,
+    diagnostics,
+    pointCloud: decodedPointCloud,
+    compressedImageCount,
+  };
 }

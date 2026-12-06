@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -26,9 +27,13 @@ import {
   type ApiDevice,
   type ApiInvoice,
   type ApiKeyRecord,
+  type ApiOrgInvite,
+  type ApiOrgMember,
   type ApiProject,
+  type ApiSsoConfig,
   type ByocProvider,
   type PlanTier,
+  type UserRole,
 } from '@/services/apiClient';
 import { useAuthStore } from '@/store/useAuthStore';
 
@@ -37,7 +42,7 @@ interface EnterpriseConsoleModalProps {
   onClose: () => void;
 }
 
-type ConsoleTab = 'org' | 'keys' | 'billing' | 'license' | 'byoc';
+type ConsoleTab = 'org' | 'team' | 'keys' | 'billing' | 'byoc' | 'license';
 
 const PROVIDER_LABELS: Record<ByocProvider, string> = {
   aliyun_oss: '阿里云 OSS',
@@ -94,7 +99,21 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
   const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>([]);
   const [byocBuckets, setByocBuckets] = useState<ApiByocBucket[]>([]);
   const [invoices, setInvoices] = useState<ApiInvoice[]>([]);
+  const [members, setMembers] = useState<ApiOrgMember[]>([]);
+  const [invites, setInvites] = useState<ApiOrgInvite[]>([]);
+  const [ssoCfg, setSsoCfg] = useState<ApiSsoConfig | null>(null);
   const [byocCaps, setByocCaps] = useState<Record<string, string[]>>({});
+
+  // Team invite & SSO form
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('reviewer');
+  const [ssoProvider, setSsoProvider] = useState('feishu');
+  const [ssoIssuer, setSsoIssuer] = useState('https://open.feishu.cn/open-apis/authen/v1');
+  const [ssoClientId, setSsoClientId] = useState('');
+  const [ssoSecret, setSsoSecret] = useState('');
+  const [ssoDomains, setSsoDomains] = useState('');
+  const [ssoEnabled, setSsoEnabled] = useState(true);
+  const [ssoTestUrl, setSsoTestUrl] = useState<string | null>(null);
 
   // Checkout form
   const [checkoutTier, setCheckoutTier] = useState<PlanTier>('team');
@@ -150,13 +169,15 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [b, p, d, k, byoc, inv] = await Promise.all([
+      const [b, p, d, k, byoc, inv, memRes, ssoRes] = await Promise.all([
         apiClient.fetchEnterpriseBilling(token),
         apiClient.fetchEnterpriseProjects(token),
         apiClient.fetchEnterpriseDevices(token),
         apiClient.fetchApiKeys(token),
         apiClient.fetchByocBuckets(token),
         apiClient.fetchInvoices(token),
+        apiClient.fetchOrgMembers(token),
+        apiClient.fetchSsoConfig(token),
       ]);
       setBilling(b);
       setProjects(p);
@@ -164,6 +185,14 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
       setApiKeys(k);
       setByocBuckets(byoc);
       setInvoices(inv);
+      setMembers(memRes.members);
+      setInvites(memRes.invites);
+      setSsoCfg(ssoRes);
+      if (ssoRes.issuer_url) setSsoIssuer(ssoRes.issuer_url);
+      if (ssoRes.client_id) setSsoClientId(ssoRes.client_id);
+      if (ssoRes.provider) setSsoProvider(ssoRes.provider);
+      setSsoEnabled(ssoRes.enabled);
+      setSsoDomains(ssoRes.allowed_domains.join(', '));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '加载企业控制台数据失败');
     } finally {
@@ -402,6 +431,81 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
     }
   };
 
+  const handleCreateInvite = async () => {
+    if (!token || !inviteEmail.trim()) return;
+    setErrorMsg(null);
+    try {
+      const created = await apiClient.createOrgInvite(token, {
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      });
+      setInvites((prev) => [created, ...prev]);
+      setInviteEmail('');
+      flashToast(`已生成 7 天有效邀请码 (${created.token})，可发送给同事注册加入`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '生成邀请失败');
+    }
+  };
+
+  const handleRoleChange = async (memberId: string, nextRole: UserRole) => {
+    if (!token) return;
+    setErrorMsg(null);
+    try {
+      const updated = await apiClient.updateMemberRole(token, memberId, nextRole);
+      setMembers((prev) => prev.map((m) => (m.id === memberId ? updated : m)));
+      flashToast(`已将 ${updated.username} 的角色更新为 ${nextRole}`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '更新角色失败');
+    }
+  };
+
+  const handleRemoveMember = async (memberId: string) => {
+    if (!token) return;
+    setErrorMsg(null);
+    try {
+      await apiClient.removeOrgMember(token, memberId);
+      setMembers((prev) => prev.filter((m) => m.id !== memberId));
+      flashToast('已将该成员移出当前企业租户');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '移出成员失败');
+    }
+  };
+
+  const handleSaveSso = async () => {
+    if (!token || !ssoIssuer.trim() || !ssoClientId.trim()) return;
+    setErrorMsg(null);
+    try {
+      const saved = await apiClient.updateSsoConfig(token, {
+        enabled: ssoEnabled,
+        provider: ssoProvider,
+        issuer_url: ssoIssuer.trim(),
+        client_id: ssoClientId.trim(),
+        client_secret: ssoSecret.trim(),
+        allowed_domains: ssoDomains
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      });
+      setSsoCfg(saved);
+      setSsoSecret('');
+      flashToast(`企业 OIDC SSO（${saved.provider}）配置已加密保存`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '保存 SSO 配置失败');
+    }
+  };
+
+  const handleTestSsoUrl = async () => {
+    if (!org) return;
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.getSsoAuthorizeUrl(org.slug);
+      setSsoTestUrl(res.authorize_url);
+      flashToast('已成功生成带签名 State 的标准 OIDC 授权跳转链接');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '生成 OIDC 链接失败');
+    }
+  };
+
   const usage = billing?.usage;
   const org = billing?.organization;
   const licenseInfo = billing?.license_info;
@@ -457,6 +561,7 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
         <div className="px-5 bg-surface-950/60 border-b border-surface-700 flex items-center gap-1">
           {[
             { id: 'org' as const, label: '组织与机队', icon: Cpu },
+            { id: 'team' as const, label: '成员与 SSO', icon: Users },
             { id: 'keys' as const, label: 'API Keys 密钥', icon: KeyRound },
             { id: 'billing' as const, label: '用量与订阅计费', icon: CreditCard },
             { id: 'byoc' as const, label: 'BYOC 自有云存储', icon: HardDrive },
@@ -705,6 +810,215 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
                           </div>
                         ))}
                       </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB: TEAM MEMBERS, INVITES & ENTERPRISE OIDC SSO */}
+              {tab === 'team' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    {/* Left: Members & Invite */}
+                    <div className="lg:col-span-7 p-4 rounded-lg bg-surface-950/70 border border-surface-700 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                          <Users className="w-3.5 h-3.5 text-violet-400" />
+                          <span>企业成员管理与席位邀请 ({members.length} 人)</span>
+                        </div>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="grid grid-cols-12 gap-2">
+                          <input
+                            type="email"
+                            value={inviteEmail}
+                            onChange={(e) => setInviteEmail(e.target.value)}
+                            placeholder="输入同事工作邮箱..."
+                            className="col-span-6 rounded bg-surface-900 border border-surface-700 px-2.5 py-1.5 text-xs text-zinc-100"
+                          />
+                          <select
+                            value={inviteRole}
+                            onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                            className="col-span-3 rounded bg-surface-900 border border-surface-700 px-2 py-1.5 text-xs text-zinc-200"
+                          >
+                            <option value="reviewer">质检工程师</option>
+                            <option value="algorithm">算法研究员</option>
+                            <option value="admin">管理员</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => void handleCreateInvite()}
+                            className="col-span-3 rounded bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium py-1.5"
+                          >
+                            生成邀请码
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                        {members.map((m) => (
+                          <div
+                            key={m.id}
+                            className="p-2.5 rounded bg-surface-900 border border-surface-700/80 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium text-zinc-100 truncate">{m.username}</div>
+                              <div className="text-[11px] font-mono text-zinc-400 truncate">
+                                {m.email}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <select
+                                disabled={!isAdmin || m.user_id === user?.id}
+                                value={m.role}
+                                onChange={(e) => void handleRoleChange(m.id, e.target.value as UserRole)}
+                                className="rounded bg-surface-850 border border-surface-700 px-2 py-1 text-[11px] text-zinc-200 disabled:opacity-60"
+                              >
+                                <option value="admin">管理员</option>
+                                <option value="reviewer">质检工程师</option>
+                                <option value="algorithm">算法研究员</option>
+                              </select>
+                              {isAdmin && m.user_id !== user?.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveMember(m.id)}
+                                  className="p-1 rounded bg-surface-850 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 border border-surface-700"
+                                  title="移出组织"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {invites.length > 0 && (
+                        <div className="pt-2 border-t border-surface-700 space-y-1.5">
+                          <div className="text-[11px] font-medium text-zinc-400">
+                            待接受的邀请码（点击复制发给同事在登录框输入加入）
+                          </div>
+                          {invites.map((inv) => (
+                            <div
+                              key={inv.id}
+                              className="px-2.5 py-1.5 rounded bg-surface-900 border border-surface-700 flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="font-mono text-zinc-200 truncate">
+                                {inv.email} · {inv.invite_role}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(inv.token);
+                                  flashToast(`已复制邀请码 ${inv.token}`);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-500/40 font-mono shrink-0"
+                              >
+                                <Copy className="w-3 h-3" /> {inv.token.slice(0, 14)}…
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: Enterprise OIDC SSO */}
+                    <div className="lg:col-span-5 p-4 rounded-lg bg-surface-950/70 border border-surface-700 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs font-semibold text-zinc-100">
+                          企业 OIDC / OAuth2 单点登录 (SSO)
+                        </div>
+                        <span
+                          className={`text-[10.5px] px-2 py-0.5 rounded border ${
+                            ssoCfg?.enabled
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                              : 'bg-surface-850 text-zinc-400 border-surface-700'
+                          }`}
+                        >
+                          {ssoCfg?.enabled ? '已启用' : '未启用'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2 text-xs">
+                        <select
+                          value={ssoProvider}
+                          onChange={(e) => setSsoProvider(e.target.value)}
+                          className="w-full rounded bg-surface-900 border border-surface-700 px-2.5 py-1.5 text-zinc-200"
+                        >
+                          <option value="feishu">飞书企业 SSO (Feishu OIDC)</option>
+                          <option value="dingtalk">钉钉企业 SSO (DingTalk)</option>
+                          <option value="okta">Okta / Azure AD Enterprise</option>
+                          <option value="github">GitHub Enterprise OAuth2</option>
+                          <option value="custom_oidc">标准 OIDC 2.0 自定义身份源</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={ssoIssuer}
+                          onChange={(e) => setSsoIssuer(e.target.value)}
+                          placeholder="Issuer URL (https://...)"
+                          className="w-full rounded bg-surface-900 border border-surface-700 px-2.5 py-1.5 font-mono text-zinc-100"
+                        />
+                        <input
+                          type="text"
+                          value={ssoClientId}
+                          onChange={(e) => setSsoClientId(e.target.value)}
+                          placeholder="Client ID"
+                          className="w-full rounded bg-surface-900 border border-surface-700 px-2.5 py-1.5 font-mono text-zinc-100"
+                        />
+                        <input
+                          type="password"
+                          value={ssoSecret}
+                          onChange={(e) => setSsoSecret(e.target.value)}
+                          placeholder={
+                            ssoCfg?.has_client_secret
+                              ? '已加密保存 Secret（留空则保持不变）'
+                              : 'Client Secret（Fernet 加密保存）'
+                          }
+                          className="w-full rounded bg-surface-900 border border-surface-700 px-2.5 py-1.5 font-mono text-zinc-100"
+                        />
+                        <input
+                          type="text"
+                          value={ssoDomains}
+                          onChange={(e) => setSsoDomains(e.target.value)}
+                          placeholder="允许的企业邮箱域名（逗号分隔，如 acme.ai）"
+                          className="w-full rounded bg-surface-900 border border-surface-700 px-2.5 py-1.5 font-mono text-zinc-100"
+                        />
+                        <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ssoEnabled}
+                            onChange={(e) => setSsoEnabled(e.target.checked)}
+                            className="accent-violet-500"
+                          />
+                          <span>启用企业 OIDC 单点登录与自动 JIT 成员建号</span>
+                        </label>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={!isAdmin}
+                          onClick={() => void handleSaveSso()}
+                          className="flex-1 py-1.5 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium"
+                        >
+                          保存 SSO 配置
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!ssoCfg?.enabled}
+                          onClick={() => void handleTestSsoUrl()}
+                          className="px-3 py-1.5 rounded bg-surface-850 hover:bg-surface-800 disabled:opacity-40 border border-surface-700 text-zinc-200 text-xs"
+                        >
+                          测试授权链
+                        </button>
+                      </div>
+
+                      {ssoTestUrl && (
+                        <div className="p-2 rounded bg-surface-900 border border-emerald-500/35 text-[11px] font-mono text-emerald-300 break-all">
+                          {ssoTestUrl}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

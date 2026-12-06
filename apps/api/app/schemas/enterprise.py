@@ -159,3 +159,70 @@ class InvoiceOut(BaseModel):
     amount_cny: int
     status: str
     created_at: datetime
+
+
+class OrgMemberOut(BaseModel):
+    id: str
+    user_id: str
+    email: str
+    username: str
+    role: str
+    org_role: str
+    created_at: datetime
+
+
+class OrgInviteCreate(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    role: str = Field(default="reviewer", pattern=r"^(admin|reviewer|algorithm)$")
+
+
+class OrgInviteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    org_id: str
+    email: str
+    invite_role: str
+    token: str
+    expires_at: datetime
+    accepted_at: datetime | None = None
+    created_at: datetime
+
+
+class MemberRoleUpdate(BaseModel):
+    role: str = Field(..., pattern=r"^(admin|reviewer|algorithm)$")
+
+
+class SsoConfigUpdate(BaseModel):
+    enabled: bool = True
+    provider: str = Field(
+        default="feishu", pattern=r"^(feishu|dingtalk|okta|github|custom_oidc)$"
+    )
+    issuer_url: str = Field(..., min_length=8, max_length=512)
+    client_id: str = Field(..., min_length=2, max_length=256)
+    client_secret: str = Field(default="", max_length=256)
+    redirect_uri: str = Field(default="http://localhost:5173/?sso=callback", max_length=512)
+    allowed_domains: list[str] = Field(default_factory=list)
+
+
+class SsoConfigOut(BaseModel):
+    enabled: bool = False
+    provider: str = "feishu"
+    issuer_url: str = ""
+    client_id: str = ""
+    has_client_secret: bool = False
+    redirect_uri: str = "http://localhost:5173/?sso=callback"
+    allowed_domains: list[str] = Field(default_factory=list)
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str = Field(..., min_length=12, max_length=128)
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+class SsoCallbackRequest(BaseModel):
+    state: str = Field(..., min_length=10)
+    code: str = Field(default="demo_auth_code")
+    demo_email: str | None = None
+    demo_username: str | None = None

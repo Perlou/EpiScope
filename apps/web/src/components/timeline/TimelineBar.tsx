@@ -9,7 +9,10 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { masterClock, type ClockMetaState } from '@/core/MasterClock';
+import { resolveApiUrl } from '@/services/apiClient';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const PLAYBACK_RATES = [0.25, 0.5, 1, 2];
 
@@ -21,6 +24,27 @@ const PLAYBACK_RATES = [0.25, 0.5, 1, 2];
 export function TimelineBar() {
   const [meta, setMeta] = useState<ClockMetaState>(() => masterClock.getMeta());
   const activeMeta = useEpisodeStore((s) => s.activeMeta);
+  const theme = useThemeStore((s) => s.theme);
+  const token = useAuthStore((s) => s.token);
+  const mode = useAuthStore((s) => s.mode);
+
+  // Imperative DOM refs for zero-React-re-render hover thumbnail sprite preview
+  const hoverTooltipRef = useRef<HTMLDivElement | null>(null);
+  const hoverSpriteRef = useRef<HTMLDivElement | null>(null);
+  const hoverTimeRef = useRef<HTMLSpanElement | null>(null);
+  const hoverTagRef = useRef<HTMLDivElement | null>(null);
+
+  const hasSpriteVideo =
+    mode === 'api' &&
+    Boolean(token) &&
+    Boolean(activeMeta?.episodeId) &&
+    Object.keys(activeMeta?.videoUrls ?? {}).length > 0;
+  const spriteUrl =
+    hasSpriteVideo && activeMeta && token
+      ? resolveApiUrl(
+          `/api/v1/media/episodes/${activeMeta.episodeId}/sprite.jpg?token=${encodeURIComponent(token)}`,
+        )
+      : null;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timeTextRef = useRef<HTMLSpanElement | null>(null);
@@ -56,36 +80,43 @@ export function TimelineBar() {
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // Rerun obsidian ruler background
-      ctx.fillStyle = '#0c0e13';
+      // Theme-aware Rerun ruler background (Dark obsidian / Light alabaster)
+      const isLight = useThemeStore.getState().theme === 'light';
+      ctx.fillStyle = isLight ? '#f8fafc' : '#0c0e13';
       ctx.fillRect(0, 0, cssW, cssH);
 
       const safeDur = Math.max(durationSec, 1e-4);
       const progressRatio = Math.min(Math.max(timeSec / safeDur, 0), 1);
 
-      // Top time ruler lane (0..14px)
-      const rulerH = 14;
-      ctx.fillStyle = '#12151c';
+      // Top time ruler lane (0..16px)
+      const rulerH = 16;
+      ctx.fillStyle = isLight ? '#eef2f8' : '#141822';
       ctx.fillRect(0, 0, cssW, rulerH);
-      ctx.strokeStyle = '#20242e';
+      ctx.strokeStyle = isLight ? '#cbd5e1' : '#2a3040';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, rulerH + 0.5);
       ctx.lineTo(cssW, rulerH + 0.5);
       ctx.stroke();
 
-      // Major & minor ruler ticks
+      // Major & minor ruler ticks (high-contrast legible labels)
       const majorStep = safeDur > 40 ? 10 : safeDur > 15 ? 2 : 1;
       const minorStep = majorStep / 2;
-      ctx.font = '500 9px JetBrains Mono, monospace';
+      ctx.font = '600 11px JetBrains Mono, monospace';
       for (let s = 0; s <= safeDur + 0.001; s += minorStep) {
         const x = (s / safeDur) * cssW;
         const isMajor = Math.abs(s % majorStep) < 1e-3;
-        ctx.fillStyle = isMajor ? '#454d60' : '#252a36';
-        ctx.fillRect(Math.round(x), isMajor ? 2 : 8, 1, isMajor ? rulerH - 2 : rulerH - 8);
-        if (isMajor && x < cssW - 24) {
-          ctx.fillStyle = '#737c91';
-          ctx.fillText(`${s.toFixed(0)}s`, x + 3, 10);
+        ctx.fillStyle = isLight
+          ? isMajor
+            ? '#64748b'
+            : '#cbd5e1'
+          : isMajor
+            ? '#64748b'
+            : '#333b4d';
+        ctx.fillRect(Math.round(x), isMajor ? 2 : 9, 1, isMajor ? rulerH - 2 : rulerH - 9);
+        if (isMajor && x < cssW - 28) {
+          ctx.fillStyle = isLight ? '#334155' : '#cbd5e1';
+          ctx.fillText(`${s.toFixed(0)}s`, x + 4, 12);
         }
       }
 
@@ -149,12 +180,13 @@ export function TimelineBar() {
       drawScrubber(masterClock.getCurrentTime(), m.durationSec);
     };
     window.addEventListener('resize', onResize);
+    onResize();
 
     return () => {
       unsubTick();
       window.removeEventListener('resize', onResize);
     };
-  }, [activeMeta?.episodeId]);
+  }, [activeMeta?.episodeId, theme]);
 
   const seekFromClientX = (clientX: number) => {
     const canvas = canvasRef.current;
@@ -243,16 +275,102 @@ export function TimelineBar() {
         </span>
       </div>
 
-      {/* Rerun-style Dual-Lane Ruler + Anomaly Scrubber */}
-      <div className="flex-1 h-9 relative rounded overflow-hidden border border-surface-700 cursor-ew-resize">
-        <canvas
-          ref={canvasRef}
-          onMouseDown={(e) => {
-            isDraggingRef.current = true;
-            seekFromClientX(e.clientX);
-          }}
-          className="w-full h-full block"
-        />
+      {/* Rerun-style Dual-Lane Ruler + Anomaly Scrubber + Imperative Hover Sprite Preview */}
+      <div className="flex-1 h-9 relative">
+        <div className="w-full h-full rounded overflow-hidden border border-surface-700 cursor-ew-resize">
+          <canvas
+            ref={canvasRef}
+            onMouseDown={(e) => {
+              isDraggingRef.current = true;
+              seekFromClientX(e.clientX);
+            }}
+            onMouseMove={(e) => {
+              const canvas = canvasRef.current;
+              const tip = hoverTooltipRef.current;
+              if (!canvas || !tip || meta.durationSec <= 0) return;
+              const rect = canvas.getBoundingClientRect();
+              const relX = Math.min(Math.max(e.clientX - rect.left, 0), rect.width);
+              const ratio = relX / Math.max(rect.width, 1);
+              const tSec = ratio * meta.durationSec;
+              const fps = activeMeta?.fps ?? 30;
+              const fIdx = Math.round(tSec * fps);
+
+              tip.style.display = 'block';
+              const clampedLeft = Math.min(Math.max(relX, 86), Math.max(rect.width - 86, 86));
+              tip.style.left = `${clampedLeft}px`;
+
+              if (hoverTimeRef.current) {
+                hoverTimeRef.current.textContent = `${tSec.toFixed(2)}s · 第 ${fIdx} 帧`;
+              }
+              if (hoverSpriteRef.current && spriteUrl) {
+                const idx = Math.min(19, Math.max(0, Math.floor(ratio * 20)));
+                const col = idx % 5;
+                const row = Math.floor(idx / 5);
+                hoverSpriteRef.current.style.backgroundImage = `url("${spriteUrl}")`;
+                hoverSpriteRef.current.style.backgroundPosition = `-${col * 160}px -${row * 90}px`;
+              }
+              if (hoverTagRef.current) {
+                const anns = masterClock.getBuffer()?.payload.anomalies ?? [];
+                const hitAnn = anns.find(
+                  (a) => tSec >= a.startTimeSec - 0.15 && tSec <= a.endTimeSec + 0.15,
+                );
+                const evs = useEpisodeStore.getState().timelineEvents;
+                const hitEv = evs.find(
+                  (ev) => tSec >= ev.start_time_sec && tSec <= ev.end_time_sec,
+                );
+                if (hitAnn) {
+                  hoverTagRef.current.style.display = 'block';
+                  hoverTagRef.current.textContent = `⚠ ${hitAnn.comment}`;
+                } else if (hitEv) {
+                  hoverTagRef.current.style.display = 'block';
+                  hoverTagRef.current.textContent = `● ${hitEv.label}`;
+                } else {
+                  hoverTagRef.current.style.display = 'none';
+                }
+              }
+            }}
+            onMouseLeave={() => {
+              if (hoverTooltipRef.current) {
+                hoverTooltipRef.current.style.display = 'none';
+              }
+            }}
+            className="w-full h-full block"
+          />
+        </div>
+
+        {/* Floating Thumbnail Sprite Preview Tooltip (z-[185], 0 React re-renders) */}
+        <div
+          ref={hoverTooltipRef}
+          style={{ display: 'none', transform: 'translateX(-50%)' }}
+          className="absolute bottom-[46px] z-[185] pointer-events-none rounded-lg bg-surface-900 border border-surface-600 shadow-2xl shadow-black/70 overflow-hidden w-[166px] p-0.5"
+        >
+          {spriteUrl ? (
+            <div
+              ref={hoverSpriteRef}
+              style={{
+                width: '160px',
+                height: '90px',
+                backgroundSize: '800px 360px',
+                backgroundRepeat: 'no-repeat',
+              }}
+              className="rounded bg-black"
+            />
+          ) : (
+            <div className="w-[160px] h-[52px] rounded bg-surface-950 flex items-center justify-center text-[10.5px] font-mono text-zinc-400">
+              时间轴实时定位预览
+            </div>
+          )}
+          <div className="px-1.5 py-1 text-center">
+            <span ref={hoverTimeRef} className="font-mono text-[11px] font-semibold text-violet-300">
+              0.00s
+            </span>
+            <div
+              ref={hoverTagRef}
+              style={{ display: 'none' }}
+              className="text-[10px] text-amber-300 truncate mt-0.5"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Anomaly Counter & Segmented Speed Control */}

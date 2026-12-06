@@ -397,6 +397,37 @@ export interface ApiByocTestResponse {
   message: string;
 }
 
+export interface ApiOrgMember {
+  id: string;
+  user_id: string;
+  email: string;
+  username: string;
+  role: UserRole;
+  org_role: string;
+  created_at: string;
+}
+
+export interface ApiOrgInvite {
+  id: string;
+  org_id: string;
+  email: string;
+  invite_role: string;
+  token: string;
+  expires_at: string;
+  accepted_at: string | null;
+  created_at: string;
+}
+
+export interface ApiSsoConfig {
+  enabled: boolean;
+  provider: 'feishu' | 'dingtalk' | 'okta' | 'github' | 'custom_oidc' | string;
+  issuer_url: string;
+  client_id: string;
+  has_client_secret: boolean;
+  redirect_uri: string;
+  allowed_domains: string[];
+}
+
 export interface EpisodeFilterParams {
   qa_status?: QAStatus | '';
   has_anomalies?: boolean;
@@ -909,5 +940,91 @@ export const apiClient = {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) throw new Error(`删除 BYOC 存储失败 (${res.status})`);
+  },
+
+  // --- Track C: Team Members, Invites & Enterprise OIDC SSO ---
+  fetchOrgMembers(token: string): Promise<{ members: ApiOrgMember[]; invites: ApiOrgInvite[] }> {
+    return requestJson('/api/v1/enterprise/members', {}, token);
+  },
+
+  createOrgInvite(
+    token: string,
+    body: { email: string; role: UserRole },
+  ): Promise<ApiOrgInvite> {
+    return requestJson(
+      '/api/v1/enterprise/invites',
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  updateMemberRole(token: string, memberId: string, role: UserRole): Promise<ApiOrgMember> {
+    return requestJson(
+      `/api/v1/enterprise/members/${memberId}/role`,
+      { method: 'PATCH', body: JSON.stringify({ role }) },
+      token,
+    );
+  },
+
+  async removeOrgMember(token: string, memberId: string): Promise<void> {
+    const res = await fetch(resolveApiUrl(`/api/v1/enterprise/members/${memberId}`), {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`移出成员失败 (${res.status})`);
+  },
+
+  fetchSsoConfig(token: string): Promise<ApiSsoConfig> {
+    return requestJson('/api/v1/enterprise/sso', {}, token);
+  },
+
+  updateSsoConfig(
+    token: string,
+    body: {
+      enabled: boolean;
+      provider: string;
+      issuer_url: string;
+      client_id: string;
+      client_secret?: string;
+      redirect_uri?: string;
+      allowed_domains?: string[];
+    },
+  ): Promise<ApiSsoConfig> {
+    return requestJson(
+      '/api/v1/enterprise/sso',
+      { method: 'PUT', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  acceptOrgInvite(body: {
+    token: string;
+    username: string;
+    password: string;
+  }): Promise<ApiLoginResponse> {
+    return requestJson('/api/v1/auth/accept-invite', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  getSsoAuthorizeUrl(orgSlug: string): Promise<{
+    provider: string;
+    state: string;
+    authorize_url: string;
+  }> {
+    return requestJson(`/api/v1/auth/sso/authorize?org_slug=${encodeURIComponent(orgSlug)}`);
+  },
+
+  completeSsoCallback(body: {
+    state: string;
+    code?: string;
+    demo_email?: string;
+    demo_username?: string;
+  }): Promise<ApiLoginResponse> {
+    return requestJson('/api/v1/auth/sso/callback', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 };

@@ -1,0 +1,141 @@
+import { McapWriter } from '@mcap/core';
+import { describe, expect, it } from 'vitest';
+import { parseMcapBytes } from '@/core/McapParser';
+import {
+  decodeRos2CompressedImage,
+  decodeRos2JointState,
+  decodeRos2PointCloud2,
+  encodeRos2CompressedImage,
+  encodeRos2JointState,
+  encodeRos2PointCloud2,
+} from '@/core/Ros2CdrDecoder';
+
+describe('Track A — ROS 2 CDR Binary Codec & MCAP PointCloud2', () => {
+  it('round-trips ROS 2 CDR JointState, PointCloud2 (XYZ+RGB), and CompressedImage', () => {
+    const jsBytes = encodeRos2JointState({
+      stampSec: 12.345,
+      frameId: 'panda_link0',
+      names: ['panda_joint1', 'panda_joint2', 'panda_joint3'],
+      positions: [0.15, -0.42, 1.25],
+      velocities: [0.01, -0.02, 0.03],
+    });
+    const js = decodeRos2JointState(jsBytes);
+    expect(js.frameId).toBe('panda_link0');
+    expect(js.names).toEqual(['panda_joint1', 'panda_joint2', 'panda_joint3']);
+    expect(js.positions[0]).toBeCloseTo(0.15, 5);
+    expect(js.positions[2]).toBeCloseTo(1.25, 5);
+
+    const xyz = new Float32Array([0.45, 0.12, 0.08, 0.5, -0.1, 0.02]);
+    const rgb = new Uint8Array([249, 115, 22, 56, 189, 248]);
+    const pcBytes = encodeRos2PointCloud2({
+      stampSec: 1.5,
+      frameId: 'camera_depth_optical_frame',
+      xyz,
+      rgb,
+    });
+    const pc = decodeRos2PointCloud2(pcBytes);
+    expect(pc.pointCount).toBe(2);
+    expect(pc.xyz[0]).toBeCloseTo(0.45, 4);
+    expect(pc.xyz[5]).toBeCloseTo(0.02, 4);
+    expect(pc.rgb).not.toBeNull();
+    expect(pc.rgb![0]).toBe(249);
+    expect(pc.rgb![5]).toBe(248);
+
+    const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const imgBytes = encodeRos2CompressedImage({
+      stampSec: 2.0,
+      frameId: 'camera_top',
+      format: 'jpeg',
+      data: fakeJpeg,
+    });
+    const img = decodeRos2CompressedImage(imgBytes);
+    expect(img.format).toBe('jpeg');
+    expect(Array.from(img.data)).toEqual([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  });
+
+  it('parses a genuine ROS 2 CDR binary .mcap containing JointState + PointCloud2', async () => {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    const writer = new McapWriter({
+      writable: {
+        position: () => BigInt(total),
+        write: async (slice: Uint8Array) => {
+          const cp = new Uint8Array(slice.byteLength);
+          cp.set(slice);
+          chunks.push(cp);
+          total += cp.byteLength;
+        },
+      },
+      useStatistics: true,
+    });
+    await writer.start({ profile: 'ros2', library: 'vitest' });
+    const enc = new TextEncoder();
+
+    const jsSchema = await writer.registerSchema({
+      name: 'sensor_msgs/msg/JointState',
+      encoding: 'ros2msg',
+      data: enc.encode(''),
+    });
+    const pcSchema = await writer.registerSchema({
+      name: 'sensor_msgs/msg/PointCloud2',
+      encoding: 'ros2msg',
+      data: enc.encode(''),
+    });
+    const jsCh = await writer.registerChannel({
+      schemaId: jsSchema,
+      topic: '/joint_states',
+      messageEncoding: 'cdr',
+      metadata: new Map(),
+    });
+    const pcCh = await writer.registerChannel({
+      schemaId: pcSchema,
+      topic: '/camera/depth/points',
+      messageEncoding: 'cdr',
+      metadata: new Map(),
+    });
+
+    const baseNs = BigInt(1700000000) * BigInt(1_000_000_000);
+    for (let i = 0; i < 10; i++) {
+      const ns = baseNs + BigInt(i * 33_333_333);
+      await writer.addMessage({
+        channelId: jsCh,
+        sequence: i,
+        logTime: ns,
+        publishTime: ns,
+        data: encodeRos2JointState({
+          stampSec: i / 30,
+          names: ['panda_joint1', 'panda_joint2'],
+          positions: [0.1 * i, -0.2 * i],
+        }),
+      });
+    }
+    await writer.addMessage({
+      channelId: pcCh,
+      sequence: 0,
+      logTime: baseNs,
+      publishTime: baseNs,
+      data: encodeRos2PointCloud2({
+        stampSec: 0,
+        frameId: 'panda_link0',
+        xyz: new Float32Array([0.3, 0.1, 0.05, 0.4, -0.1, 0.09, 0.5, 0.0, 0.12]),
+        rgb: new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255]),
+      }),
+    });
+    await writer.end();
+
+    const merged = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      merged.set(c, off);
+      off += c.byteLength;
+    }
+
+    const parsed = parseMcapBytes('ros2_cdr_robot.mcap', merged.buffer);
+    expect(parsed.payload.numFrames).toBe(10);
+    expect(parsed.payload.jointNames).toEqual(['panda_joint1', 'panda_joint2']);
+    expect(parsed.pointCloud).not.toBeNull();
+    expect(parsed.pointCloud!.pointCount).toBe(3);
+    expect(parsed.pointCloud!.topic).toBe('/camera/depth/points');
+    expect(parsed.topics.some((t) => t.encoding === 'cdr' && t.kind === 'pointcloud')).toBe(true);
+  });
+});

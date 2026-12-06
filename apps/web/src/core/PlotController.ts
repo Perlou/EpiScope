@@ -44,6 +44,7 @@ export class PlotController {
   private buffer: TimelineBuffer | null = null;
   private anomalies: PrecheckAnomaly[] = [];
   private cursorTimeSec = 0;
+  private theme: 'dark' | 'light' = 'dark';
   private config: PlotConfigState = {
     selectedJointIndices: [0, 1, 2],
     showAction: true,
@@ -85,6 +86,14 @@ export class PlotController {
   public updateConfig(next: Partial<PlotConfigState>): void {
     this.config = { ...this.config, ...next };
     this.rebuildPlot();
+  }
+
+  public setTheme(theme: 'dark' | 'light'): void {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    if (this.buffer) {
+      this.rebuildPlot();
+    }
   }
 
   /**
@@ -269,6 +278,12 @@ export class PlotController {
       },
     };
 
+    const isLight = this.theme === 'light';
+    const axisStroke = isLight ? '#334155' : '#cbd5e1';
+    const gridStroke = isLight ? 'rgba(100, 116, 139, 0.22)' : 'rgba(148, 163, 184, 0.16)';
+    const tickStroke = isLight ? '#94a3b8' : '#475569';
+    const axisFont = '11.5px JetBrains Mono, ui-monospace, monospace';
+
     const opts: uPlot.Options = {
       width,
       height,
@@ -283,15 +298,17 @@ export class PlotController {
       },
       axes: [
         {
-          stroke: '#7e869a',
-          grid: { stroke: '#1c202a', width: 1 },
-          ticks: { stroke: '#2c313f' },
+          stroke: axisStroke,
+          font: axisFont,
+          grid: { stroke: gridStroke, width: 1 },
+          ticks: { stroke: tickStroke },
           values: (_u, vals) => vals.map((v) => `${v.toFixed(1)}s`),
         },
         {
-          stroke: '#7e869a',
-          grid: { stroke: '#1c202a', width: 1 },
-          ticks: { stroke: '#2c313f' },
+          stroke: axisStroke,
+          font: axisFont,
+          grid: { stroke: gridStroke, width: 1 },
+          ticks: { stroke: tickStroke },
           values: (_u, vals) => vals.map((v) => `${v.toFixed(2)}`),
         },
       ],

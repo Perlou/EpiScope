@@ -1,10 +1,15 @@
 import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 from fastapi import HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.core.redis import cache_client
 from app.core.storage import ObjectMeta, storage_client
+from app.models.episode import Episode
 
 RANGE_PATTERN = re.compile(r"^bytes=(\d*)-(\d*)$")
 
@@ -128,3 +133,56 @@ async def get_cached_presigned_url(object_key: str, ttl_seconds: int = 900) -> s
     if url:
         await cache_client.setex(cache_key, max(ttl_seconds - 60, 60), url)
     return url
+
+
+def generate_or_get_timeline_sprite(episode: Episode) -> bytes | None:
+    """
+    Generates and caches a 5x4 (20-frame, 160x90 each) JPEG Timeline Thumbnail Sprite
+    using ffmpeg from the episode's primary MP4 camera video.
+    """
+    sprite_key = f"sprites/{episode.episode_code}/sprite_5x4.jpg"
+    try:
+        return storage_client.get_bytes(sprite_key)
+    except FileNotFoundError:
+        pass
+
+    video_keys = episode.video_keys or {}
+    video_key = video_keys.get("top") or next(iter(video_keys.values()), None)
+    if not video_key or shutil.which("ffmpeg") is None:
+        return None
+
+    try:
+        mp4_bytes = storage_client.get_bytes(video_key)
+    except Exception:
+        return None
+
+    dur = max(float(episode.duration_sec or 10.0), 1.0)
+    sample_fps = max(0.2, 20.0 / dur)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        in_mp4 = Path(tmpdir) / "in.mp4"
+        out_jpg = Path(tmpdir) / "sprite.jpg"
+        in_mp4.write_bytes(mp4_bytes)
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(in_mp4),
+            "-vf",
+            f"fps={sample_fps:.3f},scale=160:90,tile=5x4",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "5",
+            str(out_jpg),
+        ]
+        try:
+            subprocess.run(cmd, check=True, timeout=15)
+            if out_jpg.exists() and out_jpg.stat().st_size > 100:
+                jpg_bytes = out_jpg.read_bytes()
+                storage_client.put_bytes(sprite_key, jpg_bytes, content_type="image/jpeg")
+                return jpg_bytes
+        except Exception:
+            return None
+    return None

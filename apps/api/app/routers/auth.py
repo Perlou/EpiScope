@@ -16,6 +16,8 @@ from app.core.security import (
 from app.models.tenant import Organization, OrganizationMember, Project
 from app.models.user import User, UserRole
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
+from app.schemas.enterprise import AcceptInviteRequest, SsoCallbackRequest
+from app.services import sso_team_service
 from app.services.enterprise_service import PLAN_CATALOG
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -105,3 +107,27 @@ async def register(
 @router.get("/me", response_model=UserOut)
 async def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> UserOut:
     return UserOut.model_validate(current_user)
+
+
+@router.post("/accept-invite", response_model=TokenResponse)
+async def accept_invite(
+    body: AcceptInviteRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenResponse:
+    return await sso_team_service.accept_org_invite(db, body)
+
+
+@router.get("/sso/authorize")
+async def sso_authorize(
+    org_slug: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str]:
+    return await sso_team_service.build_oidc_authorize_url(db, org_slug)
+
+
+@router.post("/sso/callback", response_model=TokenResponse)
+async def sso_callback(
+    body: SsoCallbackRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenResponse:
+    return await sso_team_service.handle_oidc_callback(db, body)
