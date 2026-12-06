@@ -1,0 +1,13 @@
+{
+  "name": "episcope",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@9.6.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @episcope/web dev",
+    "build:web": "pnpm --filter @episcope/web build",
+    "typecheck:web": "pnpm --filter @episcope/web typecheck",
+    "test:web": "pnpm --filter @episcope/web test",
+    "lint:web": "pnpm --filter @episcope/web lint"
+  }
+}

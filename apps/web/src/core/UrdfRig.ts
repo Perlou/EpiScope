@@ -1,0 +1,260 @@
+import * as THREE from 'three';
+import URDFLoader, { type URDFJoint, type URDFRobot } from 'urdf-loader';
+import type { TimelineBuffer } from './TimelineBuffer';
+
+/**
+ * Encapsulates a URDF robot inside Three.js with mandatory ROS Z-up -> Three.js Y-up
+ * coordinate alignment (-Math.PI / 2 around X on robotRoot), joint highlighting,
+ * and 3D End-Effector (EEF) trajectory ribbon pre-baking.
+ */
+export class UrdfRig {
+  /** Root container enforcing Z-up -> Y-up transform */
+  public readonly robotRoot = new THREE.Group();
+  /** World-space (Y-up) EEF trajectory ribbon */
+  public readonly trailGroup = new THREE.Group();
+
+  private robot: URDFRobot | null = null;
+  private boundJoints: Array<URDFJoint | null> = [];
+  private fingerMirrorJoint: URDFJoint | null = null;
+  private fingerMasterIndex = -1;
+  private eefLink: THREE.Object3D | null = null;
+
+  private eefMarker: THREE.Mesh;
+  private trailLine: THREE.Line | null = null;
+  private trailVisible = true;
+
+  // Material restoration map for joint highlighting
+  private highlightedJointName: string | null = null;
+  private readonly savedMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private readonly highlightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.75,
+    roughness: 0.3,
+    metalness: 0.2,
+  });
+
+  private readonly tmpVec = new THREE.Vector3();
+
+  constructor() {
+    this.robotRoot.name = 'UrdfRobotRoot_ZupToYup';
+    // ARCHITECTURAL RED LINE: ROS/URDF Z-up -> Three.js Y-up
+    this.robotRoot.rotation.x = -Math.PI / 2;
+
+    const markerGeo = new THREE.SphereGeometry(0.014, 16, 16);
+    const markerMat = new THREE.MeshBasicMaterial({ color: 0xa78bfa });
+    this.eefMarker = new THREE.Mesh(markerGeo, markerMat);
+    this.eefMarker.visible = false;
+    this.trailGroup.add(this.eefMarker);
+  }
+
+  public async loadUrdf(urdfUrl: string): Promise<void> {
+    this.disposeRobot();
+
+    const loader = new URDFLoader();
+    loader.loadMeshCb = (path, _manager, done) => {
+      // Fallback placeholder box if an external STL/DAE mesh fails to load
+      const fallback = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, 0.04, 0.04),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, wireframe: true }),
+      );
+      fallback.name = `fallback_mesh_${path}`;
+      done(fallback);
+    };
+
+    const robot = await loader.loadAsync(urdfUrl);
+    robot.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+    });
+
+    this.robot = robot;
+    this.robotRoot.add(robot);
+
+    this.eefLink =
+      robot.links['panda_eef'] ??
+      robot.links['panda_hand'] ??
+      robot.links['ee_link'] ??
+      null;
+    this.eefMarker.visible = this.eefLink !== null && this.trailVisible;
+  }
+
+  public bindJointNames(jointNames: string[]): void {
+    this.boundJoints = [];
+    this.fingerMirrorJoint = null;
+    this.fingerMasterIndex = -1;
+    if (!this.robot) return;
+
+    const jointsMap = this.robot.joints;
+    for (let i = 0; i < jointNames.length; i++) {
+      const name = jointNames[i];
+      const joint = jointsMap[name] ?? null;
+      this.boundJoints.push(joint);
+      if (name === 'panda_finger_joint1' || name === 'gripper') {
+        this.fingerMasterIndex = i;
+        if (!joint && jointsMap['panda_finger_joint1']) {
+          this.boundJoints[i] = jointsMap['panda_finger_joint1'];
+        }
+        this.fingerMirrorJoint = jointsMap['panda_finger_joint2'] ?? null;
+      }
+    }
+  }
+
+  /**
+   * High-frequency 60 FPS joint pose update (zero allocations).
+   */
+  public applyJointAngles(angles: Float32Array): void {
+    if (!this.robot) return;
+    const len = Math.min(this.boundJoints.length, angles.length);
+    for (let i = 0; i < len; i++) {
+      const joint = this.boundJoints[i];
+      if (joint) {
+        joint.setJointValue(angles[i]);
+      }
+    }
+    if (this.fingerMirrorJoint && this.fingerMasterIndex >= 0 && this.fingerMasterIndex < angles.length) {
+      this.fingerMirrorJoint.setJointValue(angles[this.fingerMasterIndex]);
+    }
+    if (this.eefLink && this.trailVisible) {
+      this.robotRoot.updateMatrixWorld(true);
+      this.eefLink.getWorldPosition(this.tmpVec);
+      this.eefMarker.position.copy(this.tmpVec);
+    }
+  }
+
+  /**
+   * Pre-bake 3D End-Effector (EEF) world-space trajectory ribbon via FK sampling.
+   */
+  public bakeEefTrajectory(buffer: TimelineBuffer, maxSamples = 240): void {
+    this.disposeTrailLine();
+    if (!this.robot || !this.eefLink || buffer.numFrames === 0) return;
+
+    const step = Math.max(1, Math.floor(buffer.numFrames / maxSamples));
+    const sampleCount = Math.ceil(buffer.numFrames / step);
+    const positions = new Float32Array(sampleCount * 3);
+    const colors = new Float32Array(sampleCount * 3);
+    const tmpJoints = new Float32Array(buffer.numJoints);
+    const startColor = new THREE.Color(0x8b5cf6); // Foxglove violet
+    const endColor = new THREE.Color(0x38bdf8);   // Rerun ice cyan
+    const c = new THREE.Color();
+
+    let writeIdx = 0;
+    for (let i = 0; i < buffer.numFrames && writeIdx < sampleCount; i += step) {
+      for (let j = 0; j < buffer.numJoints; j++) {
+        tmpJoints[j] = buffer.payload.obsState[j * buffer.numFrames + i];
+      }
+      this.applyJointAngles(tmpJoints);
+      this.robotRoot.updateMatrixWorld(true);
+      this.eefLink.getWorldPosition(this.tmpVec);
+
+      positions[writeIdx * 3] = this.tmpVec.x;
+      positions[writeIdx * 3 + 1] = this.tmpVec.y;
+      positions[writeIdx * 3 + 2] = this.tmpVec.z;
+
+      const t = sampleCount > 1 ? writeIdx / (sampleCount - 1) : 0;
+      c.lerpColors(startColor, endColor, t);
+      colors[writeIdx * 3] = c.r;
+      colors[writeIdx * 3 + 1] = c.g;
+      colors[writeIdx * 3 + 2] = c.b;
+      writeIdx++;
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions.subarray(0, writeIdx * 3), 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors.subarray(0, writeIdx * 3), 3));
+
+    const material = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+    });
+
+    this.trailLine = new THREE.Line(geometry, material);
+    this.trailLine.visible = this.trailVisible;
+    this.trailGroup.add(this.trailLine);
+  }
+
+  public setTrailVisible(visible: boolean): void {
+    this.trailVisible = visible;
+    if (this.trailLine) {
+      this.trailLine.visible = visible;
+    }
+    this.eefMarker.visible = visible && this.eefLink !== null;
+  }
+
+  public highlightJoint(jointName: string | null): void {
+    if (this.highlightedJointName === jointName) return;
+    this.restoreMaterials();
+    this.highlightedJointName = jointName;
+
+    if (!jointName || !this.robot) return;
+    const joint = this.robot.joints[jointName];
+    if (!joint) return;
+
+    // Highlight only direct child link meshes of this joint (do not descend past subsequent child joints)
+    const visitLocalized = (node: THREE.Object3D, isRootChild: boolean) => {
+      if (!isRootChild && (node as URDFJoint).isURDFJoint) return;
+      if ((node as THREE.Mesh).isMesh) {
+        const mesh = node as THREE.Mesh;
+        if (!this.savedMaterials.has(mesh)) {
+          this.savedMaterials.set(mesh, mesh.material);
+        }
+        mesh.material = this.highlightMaterial;
+      }
+      for (const grandChild of node.children) {
+        visitLocalized(grandChild, false);
+      }
+    };
+
+    for (const child of joint.children) {
+      visitLocalized(child, true);
+    }
+  }
+
+  private restoreMaterials(): void {
+    for (const [mesh, mat] of this.savedMaterials.entries()) {
+      mesh.material = mat;
+    }
+    this.savedMaterials.clear();
+  }
+
+  private disposeTrailLine(): void {
+    if (!this.trailLine) return;
+    this.trailGroup.remove(this.trailLine);
+    this.trailLine.geometry.dispose();
+    (this.trailLine.material as THREE.Material).dispose();
+    this.trailLine = null;
+  }
+
+  private disposeRobot(): void {
+    this.restoreMaterials();
+    this.highlightedJointName = null;
+    this.disposeTrailLine();
+    if (!this.robot) return;
+    this.robotRoot.remove(this.robot);
+    this.robot.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach((m) => m.dispose());
+        } else {
+          mesh.material?.dispose();
+        }
+      }
+    });
+    this.robot = null;
+    this.boundJoints = [];
+    this.eefLink = null;
+  }
+
+  public dispose(): void {
+    this.disposeRobot();
+    this.highlightMaterial.dispose();
+    this.eefMarker.geometry.dispose();
+    (this.eefMarker.material as THREE.Material).dispose();
+  }
+}

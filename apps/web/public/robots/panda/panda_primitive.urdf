@@ -1,0 +1,289 @@
+<?xml version="1.0"?>
+<robot name="franka_panda">
+  <!-- Materials -->
+  <material name="panda_white">
+    <color rgba="0.90 0.93 0.96 1.0"/>
+  </material>
+  <material name="panda_dark">
+    <color rgba="0.16 0.20 0.27 1.0"/>
+  </material>
+  <material name="panda_accent">
+    <color rgba="0.13 0.82 0.93 1.0"/>
+  </material>
+  <material name="panda_finger">
+    <color rgba="0.22 0.27 0.36 1.0"/>
+  </material>
+
+  <!-- Base Link (Z-up: rests on Z=0 plane) -->
+  <link name="panda_link0">
+    <visual>
+      <origin xyz="0 0 0.045" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.095" length="0.09"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.14" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.068" length="0.12"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+  </link>
+
+  <!-- Joint 1 -->
+  <joint name="panda_joint1" type="revolute">
+    <parent link="panda_link0"/>
+    <child link="panda_link1"/>
+    <origin xyz="0 0 0.333" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.8973" upper="2.8973" effort="87" velocity="2.1750"/>
+  </joint>
+  <link name="panda_link1">
+    <visual>
+      <origin xyz="0 0 -0.075" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.062" length="0.15"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.145" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.065" length="0.016"/>
+      </geometry>
+      <material name="panda_accent"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.062" length="0.14"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+  </link>
+
+  <!-- Joint 2 -->
+  <joint name="panda_joint2" type="revolute">
+    <parent link="panda_link1"/>
+    <child link="panda_link2"/>
+    <origin xyz="0 0 0" rpy="-1.5707963 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.7628" upper="1.7628" effort="87" velocity="2.1750"/>
+  </joint>
+  <link name="panda_link2">
+    <visual>
+      <origin xyz="0 -0.158 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.056" length="0.316"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.04 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.060" length="0.016"/>
+      </geometry>
+      <material name="panda_accent"/>
+    </visual>
+  </link>
+
+  <!-- Joint 3 -->
+  <joint name="panda_joint3" type="revolute">
+    <parent link="panda_link2"/>
+    <child link="panda_link3"/>
+    <origin xyz="0 -0.316 0" rpy="1.5707963 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.8973" upper="2.8973" effort="87" velocity="2.1750"/>
+  </joint>
+  <link name="panda_link3">
+    <visual>
+      <origin xyz="0.04125 0 0" rpy="0 1.5707963 0"/>
+      <geometry>
+        <cylinder radius="0.054" length="0.09"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.02" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.058" length="0.016"/>
+      </geometry>
+      <material name="panda_accent"/>
+    </visual>
+  </link>
+
+  <!-- Joint 4 -->
+  <joint name="panda_joint4" type="revolute">
+    <parent link="panda_link3"/>
+    <child link="panda_link4"/>
+    <origin xyz="0.0825 0 0" rpy="1.5707963 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.0718" upper="-0.0698" effort="87" velocity="2.1750"/>
+  </joint>
+  <link name="panda_link4">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.056" length="0.125"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.04125 0.192 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.046" length="0.384"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+  </link>
+
+  <!-- Joint 5 -->
+  <joint name="panda_joint5" type="revolute">
+    <parent link="panda_link4"/>
+    <child link="panda_link5"/>
+    <origin xyz="-0.0825 0.384 0" rpy="-1.5707963 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.8973" upper="2.8973" effort="12" velocity="2.6100"/>
+  </joint>
+  <link name="panda_link5">
+    <visual>
+      <origin xyz="0 0 -0.05" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.044" length="0.10"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+      <geometry>
+        <cylinder radius="0.046" length="0.105"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.095" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.047" length="0.014"/>
+      </geometry>
+      <material name="panda_accent"/>
+    </visual>
+  </link>
+
+  <!-- Joint 6 -->
+  <joint name="panda_joint6" type="revolute">
+    <parent link="panda_link5"/>
+    <child link="panda_link6"/>
+    <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.0175" upper="3.7525" effort="12" velocity="2.6100"/>
+  </joint>
+  <link name="panda_link6">
+    <visual>
+      <origin xyz="0.044 0 0" rpy="0 1.5707963 0"/>
+      <geometry>
+        <cylinder radius="0.038" length="0.095"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0.088 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.040" length="0.075"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+  </link>
+
+  <!-- Joint 7 -->
+  <joint name="panda_joint7" type="revolute">
+    <parent link="panda_link6"/>
+    <child link="panda_link7"/>
+    <origin xyz="0.088 0 0" rpy="1.5707963 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.8973" upper="2.8973" effort="12" velocity="2.6100"/>
+  </joint>
+  <link name="panda_link7">
+    <visual>
+      <origin xyz="0 0 0.052" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.104"/>
+      </geometry>
+      <material name="panda_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.098" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.039" length="0.012"/>
+      </geometry>
+      <material name="panda_accent"/>
+    </visual>
+  </link>
+
+  <!-- Panda Hand & Parallel Gripper -->
+  <joint name="panda_hand_joint" type="fixed">
+    <parent link="panda_link7"/>
+    <child link="panda_hand"/>
+    <origin xyz="0 0 0.107" rpy="0 0 -0.78539816"/>
+  </joint>
+  <link name="panda_hand">
+    <visual>
+      <origin xyz="0 0 0.028" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.050 0.175 0.056"/>
+      </geometry>
+      <material name="panda_dark"/>
+    </visual>
+  </link>
+
+  <joint name="panda_finger_joint1" type="prismatic">
+    <parent link="panda_hand"/>
+    <child link="panda_leftfinger"/>
+    <origin xyz="0 0.008 0.0584" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0.0" upper="0.04" effort="20" velocity="0.2"/>
+  </joint>
+  <link name="panda_leftfinger">
+    <visual>
+      <origin xyz="0 0.006 0.026" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.018 0.012 0.052"/>
+      </geometry>
+      <material name="panda_finger"/>
+    </visual>
+  </link>
+
+  <joint name="panda_finger_joint2" type="prismatic">
+    <parent link="panda_hand"/>
+    <child link="panda_rightfinger"/>
+    <origin xyz="0 -0.008 0.0584" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="0.04" effort="20" velocity="0.2"/>
+  </joint>
+  <link name="panda_rightfinger">
+    <visual>
+      <origin xyz="0 -0.006 0.026" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.018 0.012 0.052"/>
+      </geometry>
+      <material name="panda_finger"/>
+    </visual>
+  </link>
+
+  <!-- End-Effector Reference Frame (used for 3D EEF trajectory ribbon) -->
+  <joint name="panda_eef_joint" type="fixed">
+    <parent link="panda_hand"/>
+    <child link="panda_eef"/>
+    <origin xyz="0 0 0.1034" rpy="0 0 0"/>
+  </joint>
+  <link name="panda_eef">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.008"/>
+      </geometry>
+      <material name="panda_accent"/>
+    </visual>
+  </link>
+</robot>
