@@ -13,7 +13,11 @@ build/
 # Env & local secrets
 .env
 .env.local
+.env.prod
+.env.production
 .env.*.local
+.ed25519.vendor.private
+ed25519_private.key
 
 # Logs & OS
 *.log
@@ -21,3 +25,6 @@ build/
 .pytest_cache/
 .ruff_cache/
 coverage/
+
+# Runtime generated media caches
+apps/api/data/storage/sprites/

@@ -1,4 +1,4 @@
-.PHONY: dev-web build-web test-web typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local
+.PHONY: dev-web build-web test-web typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test
 
 dev-web:
 	pnpm --filter @episcope/web dev
@@ -40,3 +40,12 @@ logs:
 	docker compose -f infra/docker-compose.yml logs -f
 
 ci-local: typecheck-web lint-web test-web build-web lint-api test-api
+
+init-prod-env:
+	bash infra/scripts/init-prod-env.sh --domain studio.episcope.corp --out .env.prod
+
+license-keygen:
+	cd apps/api && .venv/bin/python scripts/license_cli.py keygen
+
+smoke-test:
+	cd apps/api && .venv/bin/python scripts/smoke_test.py --base-url http://127.0.0.1:8001 --web-url http://localhost:5173
