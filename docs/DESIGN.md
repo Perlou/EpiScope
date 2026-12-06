@@ -1,284 +1,88 @@
-# EpiScope 1.0 — 系统与详细技术设计文档（DESIGN）
+# EpiScope 2.0 — 系统与详细技术设计文档（DESIGN）
 
-- **文档版本**：v1.0
-- **关联文档**：[产品需求规格说明书](./PRD.md) | [全栈工程实施规划](../ARCHITECTURE_PLAN.md)
-- **目标读者**：前后端研发、3D 图形工程师、AI Agent 工程师
-
----
-
-## 1. 总体技术架构设计
-
-EpiScope 1.0 采用 **前后端分离 + 浏览器端计算下沉（Worker + Imperative Engine） + 后端轻量化异步服务 + 原生 Agent 运行时** 的架构风格：
-
-- **前端渲染层（Imperative 60 FPS Plane）**：`MasterClock`、`SceneEngine`、`UrdfRig`、`PlotController`、`VideoSyncController` 全部用纯 TypeScript 编写，独立于 React 生命周期运行，彻底规避虚拟 DOM Diff 带来的帧抖动。
-- **前端应用层（Declarative Control Plane）**：React 19 + Dockview + Zustand 仅管理低频状态（当前选中 Episode ID、筛选条件、QA 列表、对话历史、1Hz 采样性能指标）。
-- **后端服务层（Async Data & Workflow Plane）**：FastAPI + SQLAlchemy 2.0 Async + PostgreSQL 16 + Redis 7 + MinIO，提供高并发检索、Range 流式代理/预签名、事务状态机与 PyArrow 预检。
-- **AI 智能体层（Observable Agent Plane）**：基于原生 `openai` Async SDK 手写 Function Calling 状态循环，不引入重型黑盒框架；每次调用完整落盘 `agent_traces`。
+- **文档版本**：v2.0（Production-Ready RC）
+- **关联文档**：[产品需求规格说明书](./PRD.md) | [全栈架构规划](../ARCHITECTURE_PLAN.md) | [生产部署手册](./DEPLOYMENT.md)
+- **目标读者**：前后端研发、3D 图形工程师、AI Agent 工程师、平台运维架构师
 
 ---
 
-## 2. 前端核心引擎详细设计 (`apps/web/src/core/`)
+## 1. 总体架构分层
 
-### 2.1 SoA 内存布局与 Web Worker 零拷贝协议
+EpiScope 2.0 采用 **「浏览器端 60 FPS 零重渲染计算层 + React 低频控制面 + FastAPI 异步多租户控制面 + 独立异步计算 Worker + 云原生存储与向量层」** 五层解耦架构：
 
-为避免 30,000+ 帧数据在主线程触发 GC 停顿，`parquet.worker.ts` 通过 `hyparquet` + 自定义 `rangeAsyncBuffer` 仅拉取必要列，并打包为 **Structure of Arrays (SoA)** 定型数组：
-
-```typescript
-// apps/web/src/workers/types.ts
-export interface SoAEpisodePayload {
-  episodeId: string;
-  fps: number;
-  numFrames: number;
-  numJoints: number;
-  durationSec: number;
-  jointNames: string[];
-  /** 长度 = numFrames，单调递增相对秒数 (Float64 保障微秒级时间戳精度) */
-  timestamps: Float64Array;
-  /** 长度 = numFrames，原始帧序号 */
-  frameIndices: Int32Array;
-  /**
-   * 通道优先 (Channel-Major) 连续内存：
-   * joint j 在帧 i 的值位于 obsState[j * numFrames + i]
-   * 优势：直接通过 subarray(j * N, (j + 1) * N) 零拷贝喂给 uPlot！
-   */
-  obsState: Float32Array;
-  /** 同上，通道优先：action[j * numFrames + i] */
-  action: Float32Array;
-  /** Worker 内顺带产出的前端即时预检异常列表 */
-  anomalies: PrecheckAnomaly[];
-}
-```
-
-**零拷贝传输**：Worker 侧使用 `Comlink.transfer(payload, [payload.timestamps.buffer, payload.frameIndices.buffer, payload.obsState.buffer, payload.action.buffer])` 移交所有权。移交后 Worker 侧对应 `ArrayBuffer.byteLength === 0`，主线程零内存复制开销。
-
-> **内存预算测算**：对于 14-DOF、50Hz × 10min（30,000 帧）超长 Episode：
-> - `timestamps`：`30,000 × 8B = 240 KB`
-> - `obsState + action`：`2 × 14 × 30,000 × 4B = 3.36 MB`
-> - 总常驻内存 **$< 4\text{ MB}$**，且 `TimelineBuffer` LRU 缓存上限为 2 条 Episode，彻底消除 OOM 风险。
+1. **Imperative 60 FPS Engine (`apps/web/src/core/`)**：纯 TypeScript 单例 `MasterClock`、`TimelineBuffer`、`SceneEngine`、`UrdfRig`、`PointCloudLayer`、`TfTreeLayer`、`PlotController`、`VideoSyncController` 与 `Ros2CdrDecoder` 完全脱离 React 生命周期，杜绝 60Hz VDOM Diff。
+2. **Declarative Control Plane (`apps/web/src/components/` & `store/`)**：React 19 + Zustand + Dockview v8 管理低频状态；7 大重型弹窗与商业官网通过 `React.lazy` 懒加载，Vite `manualChunks` 将 Three.js / Dockview / uPlot / Data 独立分包（入口 `index.js` 仅 `187.7 kB`，gzip `54.5 kB`）。
+3. **Multi-Tenant API Control Plane (`apps/api/app/`)**：FastAPI + SQLAlchemy 2.0 Async，统一实现 JWT / Enforced Scoped API Keys / OIDC SSO 认证、`org_id` 租户强隔离、Ed25519 非对称 License 验签、Stripe HMAC 结算、Fernet BYOC 预签名与 Prometheus `/metrics`。
+4. **Async Compute Plane (`apps/api/app/worker.py`)**：独立进程消费入湖队列，执行 Parquet 归一化、`ffmpeg` 短 GOP 转码、`5×4` 雪碧图与 `2×2` VLM Contact Sheet 抽取。
+5. **AI & Vector Plane (`apps/api/app/agent/` & `vision_service.py`)**：原生 `openai.AsyncOpenAI` Function Calling（4 大工具）+ `agent_traces` 观测 + 双语多模态帧向量索引（兼容 SQLite JSON 与 PostgreSQL `pgvector` HNSW）。
 
 ---
 
-### 2.2 `MasterClock` 单例时钟与二分插值算法
+## 2. 前端核心引擎详细设计
 
-`MasterClock` 是整个前端唯一的播放时间事实来源（Single Source of Truth）。
+### 2.1 SoA 零拷贝 Web Worker 与 ROS 2 OMG CDR 二进制解码
+- **`parquet.worker.ts`**：使用 `hyparquet` HTTP 206 Range 读取与 `@mcap/core` 流式解析，输出通道优先（Channel-Major）SoA `Float64Array`/`Float32Array`，连同解码出的 `PointCloud2` `xyz: Float32Array` & `rgb: Uint8Array` 一并通过 `Comlink.transfer()` 零拷贝移交主线程。
+- **`Ros2CdrDecoder.ts`**：零依赖实现标准 ROS 2 CDR Little-Endian 编解码（4 字节封装头 `0x00 0x01 0x00 0x00`，严格按相对载荷偏移做 `2/4/8` 字节对齐）：
+  - `sensor_msgs/msg/JointState`：解码 `Header` + `name[]` + `position[]` + `velocity[]` + `effort[]`；
+  - `sensor_msgs/msg/PointCloud2`：动态解析 `PointField[]`（`x/y/z/rgb/rgba`）并剔除 NaN，输出 `Float32Array` XYZ 与 `Uint8Array` RGB；
+  - `sensor_msgs/msg/CompressedImage`：提取格式与原始 JPEG/PNG 字节流。
 
-#### 核心数据结构与接口
-```typescript
-export interface FrameSample {
-  timeSec: number;
-  frameIndex: number;        // 最近左帧下标
-  alpha: number;             // 插值系数 [0, 1]
-  obsJoints: Float32Array;   // 复用预分配缓冲，严禁每帧 new Float32Array！
-  actJoints: Float32Array;   // 复用预分配缓冲
-}
+### 2.2 `MasterClock` 二分插值与多模态同步
+- 预分配 `obsScratch` / `actScratch` 复用缓冲实现每帧零 GC 分配；顺序播放利用 `lastHintIdx` 实现 $O(1)$ 探测，跳转时回退 $O(\log N)$ 二分查找并执行线性插值：
+  $$q_j(t) = q_{j,i} + \frac{t - t_i}{t_{i+1} - t_i}(q_{j,i+1} - q_{j,i})$$
+- **3D 坐标对齐**：`UrdfRig` 与 `PointCloudLayer` 根节点均强制 `rotation.x = -Math.PI / 2`（ROS Z-up $\rightarrow$ Three.js Y-up），内置 `Franka Panda 7-DOF` 与 `ALOHA 双臂协同台` URDF，并支持拖拽本地 `.urdf + .stl` 热替换。
+- **视频与时间轴零重渲染**：`VideoSyncController` 基于 `requestVideoFrameCallback` 将漂移控制在 `< 16ms`；`TimelineBar` 时间码文本、双轨 Canvas 与鼠标悬停 `5×4` 雪碧图预览框全部经 DOM Ref 直接更新。
 
-export type ClockSubscriber = (sample: FrameSample, isPlaying: boolean) => void;
-```
-
-#### 二分查找 + 线性插值（Lerp）实现细节
-1. **预分配复用缓冲**：`MasterClock` 在加载 Episode 时分配两个长度为 `numJoints` 的 `Float32Array`（`obsScratch` / `actScratch`），每帧原地覆写，实现 **60 FPS 零对象分配（Zero Allocation per Tick）**。
-2. **定位算法**（$O(\log N)$）：
-   - 给定 `t`（已 clamp 到 `[t[0], t[N-1]]`），利用上帧缓存索引 `lastIdx` 先做 $O(1)$ 局部向前探测（连续播放 99% 场景命中 `lastIdx` 或 `lastIdx + 1`），未命中再回退标准二分查找 `lowerBound(timestamps, t)`。
-   - 计算插值系数：
-     $$\alpha = \frac{t - t_i}{t_{i+1} - t_i} \in [0, 1]$$
-   - 对每个关节 $j \in [0, J-1]$ 执行线性插值：
-     $$q_j(t) = q_{j,i} + \alpha \cdot (q_{j,i+1} - q_{j,i})$$
-3. **订阅者驱动顺序**：
-   1. `UrdfRig.applyJointAngles(sample.obsJoints)` $\rightarrow$ `SceneEngine.render()`
-   2. `PlotController.setCursorTime(sample.timeSec)`（直接操作 uPlot Canvas Overlay，不触发 React）
-   3. `VideoSyncController.syncTo(sample.timeSec, isPlaying, playbackRate)`
-   4. `TimelineBar` 绑定的轻量 DOM Ref 回调（直接更新进度条 `transform: translateX(...)` 与 `timeCodeEl.textContent`，每帧 0 React setState）。
+### 2.3 亮/暗双色 CSS 变量主题与高可读性系统
+- `tailwind.config.js` 将 `surface-950..600` 与 `zinc-100..600` 全部映射至 RGB 通道变量（`rgb(var(--surface-900) / <alpha-value>)`）。
+- `useThemeStore.ts` 切换 `html.dark` / `html.light` 并持久化至 `localStorage`，实时驱动：
+  1. 暗色高对比中性灰（`zinc-400=#bac6da`、`zinc-500=#9eacc4`、`zinc-600=#8896ae`，满足 WCAG AA+）；
+  2. 亮色洁净工作台（`#f3f5f9` / `#ffffff` + 深石板灰文字与加深彩标）；
+  3. `SceneEngine.setTheme()` 动态更新 Three.js 背景、雾效、地板与网格；`PlotController.setTheme()` 与 `TimelineBar` 动态重绘坐标轴与标尺。
 
 ---
 
-### 2.3 Three.js + URDF 渲染与坐标系对齐 (`SceneEngine.ts` & `UrdfRig.ts`)
+## 3. 后端安全、商业化与 AI 核心设计
 
-1. **坐标系硬对齐（Z-up $\rightarrow$ Y-up）**：
-   - ROS / URDF 遵循右手 Z-up（X 前、Y 左、Z 上），Three.js 遵循右手 Y-up（X 右、Y 上、Z 朝向观察者）。
-   - 在 `UrdfRig` 构建场景层级：
-     ```text
-     Scene (Y-up)
-      ├── GridHelper + GroundPlane (Y = 0)
-      ├── DirectionalLight + HemisphereLight
-      └── robotRoot (THREE.Group)  <-- 强制设置 robotRoot.rotation.x = -Math.PI / 2
-           └── URDFRobot (由 urdf-loader 解析挂载)
-     ```
-   - 这样 URDF 内部所有关节轴（`axis="0 0 1"` 等）均保持原坐标系语义不变，无需逐关节改写旋转矩阵。
-2. **关节高亮机制（联动 `seek_viewport`）**：
-   - `UrdfRig.highlightJoint(jointName: string | null)` 查找目标关节及其子 Link 的 `THREE.Mesh`，缓存原始材质并替换为带脉冲自发光（`emissive: 0xff5722`）的高亮材质；取消高亮或切换关节时精确还原原材质。
-3. **尺寸自适应与显存回收**：
-   - 使用 `ResizeObserver` 监听 Dockview 面板容器尺寸变化，自动同步 `camera.aspect` 与 `renderer.setSize(w, h, false)`。
-   - 卸载旧 URDF 时递归遍历 `geometry.dispose()` 与 `material.dispose()`。
+### 3.1 多租户 `org_id` 强隔离与 Scoped API Key
+- `security.py` 的 `get_current_user` 统一解析 JWT Bearer 与 Scoped API Key（`X-API-Key: epi_live_...` 或 `Authorization: Bearer epi_live_...`），服务端仅存 SHA-256 哈希。
+- `require_scope(scope)` 与 `require_roles(*roles, scope=...)` 在 `episodes` / `uploads` / `datasets` / `qa` / `agent` 核心路由强制校验密钥 Scope，越权返回 `403`。
+- `resolve_tenant_scope(db, user)` 解析当前租户 `org_id`：所有新建/自助注册租户严格隔离 `Episode.org_id == org_id`，跨租户查询列表为 `0` 且按 ID/Code 越权访问直接返回 `404`。
+
+### 3.2 Ed25519 非对称离线 License 与 Fernet BYOC SigV4
+- **离线私有化授权（`enterprise_service.py`）**：采用 `cryptography` 原生 **Ed25519** 签名生成 `EPILIC2.<b64_payload>.<b64_ed25519_sig>`。客户断网机房仅配置公钥 `LICENSE_ED25519_PUBLIC_KEY_B64`，验证无需私钥，彻底消除对称密钥泄露伪造风险。
+- **BYOC 客户自有云存储（`byoc_service.py`）**：AccessKey/SecretKey 经 **Fernet AES-CBC + HMAC-SHA256** 加密存入 `byoc_storage_configs.encrypted_credentials`，调用 `POST /api/v1/byoc/buckets/{id}/presign` 时在内存解密并通过 `boto3` 本地签发标准 `AWS4-HMAC-SHA256` 预签名直读 URL，数据零拷贝留存在客户 VPC。
+- **Stripe Webhook 幂等验签**：读取原始 HTTP Body 与 `Stripe-Signature`（`t=...,v1=...`），常量时间校验 HMAC-SHA256 并按 `stripe_event_id` 幂等去重结算账单。
+
+### 3.3 企业 OIDC SSO 与团队邀请
+- `sso_team_service.py` 支持配置飞书 / 钉钉 / Okta / GitHub / 自定义 OIDC，`client_secret` 经 Fernet 加密存储；`GET /api/v1/auth/sso/authorize` 签发含 `org_id` 与 `nonce` 的 10 分钟防 CSRF JWT `state`；`POST /api/v1/auth/sso/callback` 校验 `state` 与 `allowed_domains` 白名单并自动 JIT 创建用户与租户成员记录。
+- 成员邀请（`POST /api/v1/enterprise/invites`）强制校验 `seats_used < org.seat_limit`，生成 7 天有效 `epi_inv_...` 令牌。
+
+### 3.4 VLM Contact Sheet 质检、向量搜帧与 `ffmpeg` 雪碧图
+- **低成本 VLM 质检（`vision_service.py`）**：先由 CPU 数值预检锁定候选异常窗，再以 `ffmpeg` `tile=2x2` 抽取 `< 50 KB` 紧凑拼图送多模态 `openai.AsyncOpenAI`（无外部 Key 或超时则自动回退运动学语义分析器），单条成本 `< ¥0.02`。
+- **双语以文搜帧**：`embed_text_multilingual()` 融合 22 维具身双语概念轴与 40 维字符 n-gram 哈希投影生成 64 维单位向量，支持 SQLite 内存余弦检索与 PostgreSQL 16 `pgvector` HNSW 索引（迁移 `0004`）。
+- **时间轴缩略图雪碧图（`media_service.py`）**：`GET /api/v1/media/episodes/{id}/sprite.jpg` 首次请求用 `ffmpeg` `scale=160:90,tile=5x4` 生成并缓存 `800×360` JPEG 雪碧图，后续直接命中存储缓存。
 
 ---
 
-### 2.4 多路视频帧级同步控制器 (`VideoSyncController.ts`)
+## 4. 数据库模型总览（19 张表 · Alembic 0001–0004）
 
-| 场景 | 检测机制 | 同步策略 |
+| 迁移版本 | 覆盖数据表 | 核心用途 |
 | :--- | :--- | :--- |
-| **连续播放态** | 使用 `video.requestVideoFrameCallback`（不支持时降级 rAF 轮询 `video.currentTime`）采集真实呈帧时间 $t_v$，计算漂移 $\Delta = t_v - t_{\text{master}}$ | • $|\Delta| \le 16\text{ ms}$：保持 `video.playbackRate = masterRate`。<br>• $16\text{ ms} < |\Delta| \le 60\text{ ms}$：施加平滑比例微调 `playbackRate = masterRate * clamp(1 - Δ * 1.5, 0.94, 1.06)`，2–3 帧内无感收敛。<br>• $|\Delta| > 60\text{ ms}$：执行硬 `video.currentTime = t_master`。 |
-| **高频拖拽态（Scrubbing）** | 监听每路 `<video>` 的 `seeking` / `seeked` 状态标志 | 实施 **In-flight Seek 合并**：若当前视频正在 `seeking`，仅将最新 `targetTime` 存入 `pendingSeekTime`；一旦 `seeked` 回调触发且 `pendingSeekTime !== null`，立即发起一次最新 `seek`，避免浏览器解码线程积压卡死。 |
-| **暂停/单帧步进** | 直接对齐时间戳 | 暂停全部 `<video>` 并设置精确 `currentTime = t_master`，将各路最大漂移上报 `PerfStore`（1Hz 节流）。 |
+| `0001_initial_schema` | `users`, `episodes`, `qa_annotations`, `audit_logs`, `agent_traces` | v1.0 核心资产、RBAC、预检/人工标注、审计与 Agent 可观测 |
+| `0002_enterprise_v2_schema` | `upload_sessions`, `ingest_jobs`, `timeline_events`, `dataset_versions`, `dataset_version_items`, `organizations`, `org_members`, `projects`, `devices`, `api_keys`, `usage_records`, `vlm_qa_jobs`, `frame_embeddings`, `byoc_storage_configs` | M2 数据入湖与版本化 + M3 多租户与计费 + M4 AI 视觉与 BYOC |
+| `0003_security_isolation_and_byoc_kms` | 增量列：`episodes.org_id`, `dataset_versions.org_id`, `byoc_storage_configs.encrypted_credentials` | P0 真多租户强隔离与 Fernet 密文存储 |
+| `0004_track_c_b_invites_and_pgvector` | `org_invites` + PostgreSQL `vector` 扩展 & `idx_frame_embeddings_hnsw` | 团队席位邀请 + 百万帧级 `pgvector` HNSW 向量检索 |
 
 ---
 
-### 2.5 uPlot 多通道曲线与异常标记插件 (`PlotController.ts`)
+## 5. 核心 API 路由总览 (`/api/v1`)
 
-- **零拷贝数据源组装**：利用 SoA 通道优先布局，直接将 `[timestamps, obsState.subarray(j*N, (j+1)*N), action.subarray(j*N, (j+1)*N), ...]` 传入 `uPlot.setData()`，不产生任何 JS 数组拷贝。
-- **视觉编码**：
-  - `observation.state[j]`：实线（width `1.75px`），高对比色板；
-  - `action[j]`：同色系虚线（`dash: [5, 4]`, opacity `0.75`）；
-  - 跟踪误差模式（Toggle）：额外绘制 $|a_j - q_j|$ 填充区域。
-- **自定义 Canvas 插件**：
-  1. **直驱游标线插件**：`MasterClock` 调用 `setCursorTime(t)` 时仅重绘轻量垂直游标层（或触发 `u.redraw(false, true)`），无需 React 介入。
-  2. **异常标记绘制插件**：在 `hooks.draw` 中根据 `qa_annotations` 绘制垂直告警带（`frame_drop` 红色、`velocity_spike` 橙色、`tracking_error` 黄色）。
-  3. **点击跳转联动**：点击或拖拽 uPlot 画布直接调用 `MasterClock.seek(t)`。
-
----
-
-## 3. 后端核心服务详细设计 (`apps/api/`)
-
-### 3.1 分层架构与依赖注入
-
-```text
-HTTP / SSE Request
-   │
-   ▼
-Routers (FastAPI)          ── 参数反序列化(Pydantic)、JWT & RBAC Depends、SSE 响应封装
-   │
-   ▼
-Services (Domain Logic)    ── Episode 检索、状态机与审计事务、PyArrow 预检、Range 媒体分发
-   │
-   ├──► SQLAlchemy 2.0 AsyncSession (PostgreSQL 16)
-   ├──► Redis Async Client (Presign URL 缓存 / Rate Limit)
-   ├──► MinIO / aioboto3 S3 Client (Parquet / MP4 / URDF)
-   └──► EpiCopilot Runtime (OpenAI Async SDK + Tools + Fallback + Tracer)
-```
-
-### 3.2 HTTP Range 分片传输与 MinIO 双 Endpoint 设计
-
-经典容器部署痛点：API 容器访问 MinIO 使用内网地址 `http://minio:9000`，但浏览器只能访问宿主机/公网域名 `http://localhost:9000`。若直接用内网地址签名再替换 Host，会导致 S3 Signature V4 校验失败。
-
-**解决方案（双轨保障）**：
-1. **双客户端配置**：
-   - `MINIO_INTERNAL_ENDPOINT=http://minio:9000`（用于后端上传、PyArrow 预检读取与流代理）；
-   - `MINIO_PUBLIC_ENDPOINT=http://localhost:9000`（专门用于生成浏览器可直连的 Presigned URL，保证签名 Host 与浏览器请求一致）。
-2. **后端 Range 代理端点 (`GET /api/v1/media/stream/{object_key:path}`)**：
-   - 解析请求头 `Range: bytes=<start>-<end>`（支持 `bytes=0-1023`、`bytes=1024-`、`bytes=-4096` 后缀读取——`hyparquet` 读取 Parquet Footer 时必用后缀 Range！）。
-   - 先调用 MinIO `head_object`（结果可缓存于 Redis 60s）获取精确 `ContentLength` 与 `ETag`。
-   - 校验区间合法性：越界返回 `416 Range Not Satisfiable` + `Content-Range: bytes */{total}`。
-   - 合法请求调用 MinIO `get_object(Bucket, Key, Range=f"bytes={start}-{end}")`，以 64KB chunk 流式返回 **`206 Partial Content`**，附带完整响应头：
-     - `Content-Range: bytes {start}-{end}/{total}`
-     - `Accept-Ranges: bytes`
-     - `Content-Length: {end - start + 1}`
-     - `Cache-Control: private, max-age=300`
-
-### 3.3 自动预检算法数学规范 (`precheck_service.py` & `PrecheckAnalyzer.ts`)
-
-前后端共享同一套可配置的预检阈值协议 `PrecheckConfig`：
-
-| 检测维度 | 数学判定公式 | 默认阈值 | 告警级别 |
-| :--- | :--- | :--- | :--- |
-| **掉帧检测 (`frame_drop`)** | $\Delta t_i = t_i - t_{i-1} > T_{\text{drop}}$<br>其中默认 $T_{\text{drop}} = 0.040\text{ s}$（可选自适应 $\max(1.5/\text{fps}, 0.040)$） | `40 ms`（自适应模式 `1.5×dt`） | $\Delta t > 80\text{ ms}$ 为 `critical`，否则 `warning` |
-| **关节速度突变 (`velocity_spike`)** | $v_{j,i} = \left|\frac{q_{j,i} - q_{j,i-1}}{\max(\Delta t_i, 10^{-4})}\right| > v_{\max}$ | `4.5 rad/s`（连续多帧合并为一个异常区间） | $> 6.5\text{ rad/s}$ 为 `critical`，否则 `warning` |
-| **跟踪误差超限 (`tracking_error`)** | $e_{j,i} = |a_{j,i} - q_{j,i}| > e_{\max}$ 且连续持续时长 $> 0.20\text{ s}$ | `0.25 rad`，持续 `200 ms` | 峰值 $> 0.45\text{ rad}$ 为 `critical`，否则 `warning` |
-| **全局跟踪 RMSE** | $\text{RMSE} = \sqrt{\frac{1}{N \cdot J}\sum_{i=1}^{N}\sum_{j=1}^{J}(a_{j,i} - q_{j,i})^2}$ | 写入 `episodes.tracking_rmse` 供排序与检索 | 汇总指标 |
-
-> 合并策略：同一关节、同一异常类别在 `300ms` 窗口内连续触发的采样点合并为一条 `qa_annotations` 区间记录（保留峰值 `metric_value` 与峰值所在 `frame_index`），避免时间轴被数百个重叠标记点淹没。
-
-### 3.4 质检状态机与原子审计事务 (`qa_service.py`)
-
-```python
-ALLOWED_TRANSITIONS: dict[QAStatus, dict[QAStatus, set[UserRole]]] = {
-    QAStatus.PENDING: {
-        QAStatus.IN_REVIEW: {UserRole.ADMIN, UserRole.REVIEWER},
-    },
-    QAStatus.IN_REVIEW: {
-        QAStatus.APPROVED: {UserRole.ADMIN, UserRole.REVIEWER},
-        QAStatus.REJECTED: {UserRole.ADMIN, UserRole.REVIEWER},
-    },
-    QAStatus.REJECTED: {
-        QAStatus.IN_REVIEW: {UserRole.ADMIN, UserRole.REVIEWER},
-    },
-    QAStatus.APPROVED: {
-        QAStatus.IN_REVIEW: {UserRole.ADMIN},  # 仅 Admin 可撤回重审
-    },
-}
-```
-
-执行流程（单数据库事务 `async with session.begin():`）：
-1. `SELECT ... FROM episodes WHERE id = :id FOR UPDATE` 行级锁读取当前记录；
-2. 校验 `expected_current_status == episode.qa_status`，不匹配返回 `409 Conflict`（防多人并发审核覆盖）；
-3. 校验 `(current, target)` 与 `actor.role` 命中 `ALLOWED_TRANSITIONS`，否则返回 `400` / `403`；
-4. 若 `target == REJECTED` 或 `APPROVED -> IN_REVIEW`，校验 `reason.strip()` 非空；
-5. 更新 `episode.qa_status`（进入 `in_review` 时自动绑定 `assigned_reviewer_id = actor.id`）并同事务写入 `audit_logs`。
-
----
-
-## 4. EpiCopilot 智能体引擎详细设计 (`apps/api/app/agent/`)
-
-### 4.1 原生 Function Calling 执行循环
-
-```mermaid
-flowchart TD
-    S["POST /api/v1/agent/chat\n初始化 TraceRecorder(trace_id)"] --> C{"LLM_API_KEY 已配置?"}
-    C -- "否" --> FB["FallbackRuleEngine\n规则解析 + 执行 Tool + 生成回答"]
-    C -- "是" --> LOOP["Hop = 0..3 循环"]
-    LOOP --> CALL["AsyncOpenAI.chat.completions.create\n(timeout=15s, tools=3 个 Schema)"]
-    CALL -- "超时 / 429 / 5xx" --> FB
-    CALL -- "返回 tool_calls" --> VAL["Pydantic 严格校验参数\n(timeout=5s 执行 DB 查询或构造 client_action)"]
-    VAL --> EMIT["SSE 推送 tool_call_end\n若为 seek_viewport 则推送 client_action"]
-    EMIT --> NEXT{"Hop < 4?"}
-    NEXT -- "是" --> LOOP
-    NEXT -- "否" --> FORCE["强制禁用 tools 汇总最终回答"]
-    CALL -- "返回文本内容" --> STREAM["SSE 流式推送 token"]
-    FB --> SAVE["异步落库 agent_traces\n(status=success|fallback)"]
-    FORCE --> SAVE
-    STREAM --> SAVE
-    SAVE --> DONE["SSE 推送 done {trace_id, latency, tokens}"]
-```
-
-### 4.2 安全护栏与参数归一化
-- **`query_episodes`**：所有筛选字段均通过 Pydantic 白名单模型 `QueryEpisodesArgs` 解析后映射到 SQLAlchemy ORM `select()` 条件，杜绝任意 SQL 拼接；`limit` 强制上限 `20`。
-- **`analyze_episode_qa`**：支持 UUID 或 `episode_code`（如 `EP-2026-0001`）双索引查找；返回给 LLM 的异常列表最多保留按严重度与指标排序的 Top 15 条，防止超长上下文浪费 Token。
-- **`seek_viewport`**：
-  1. 确定目标 Episode（优先 `args.episode_id`，否则取当前请求上下文 `req.episode_id`）；
-  2. 校验 `timestamp`：若 `< 0` 或 `> episode.duration_sec`，自动 clamp 到合法区间并在 tool return JSON 中注明 `clamped: true`；
-  3. 校验 `highlight_joint`：精确匹配 `episode.joint_names`；若不匹配则尝试子串模糊匹配（例如模型传 `"joint3"` 自动归一化为 `"panda_joint3"`）；仍无法匹配则置 `null`；
-  4. 通过 SSE 队列发送 `event: client_action`，并向 LLM 返回 `{"dispatched": true, "timestamp": ..., "highlight_joint": ...}`。
-
-### 4.3 Observability 指标口径 (`agent_traces` & `/metrics/summary`)
-- **总调用量 & 成功率 / 降级率**：按 `status`（`success` / `fallback` / `timeout` / `error`）聚合统计；
-- **延迟分布**：使用 PostgreSQL `percentile_cont(0.5)` 与 `percentile_cont(0.95)` 计算 P50 / P95 `total_latency_ms`，并在详情抽屉展示 `llm_latency_ms` vs `tool_latency_ms` 占比条；
-- **Tool 命中统计**：展开 `jsonb_array_elements(tool_calls)` 统计每个 Tool 的调用次数、平均耗时与错误率；
-- **Token 消耗与人工满意度**：汇总 `prompt_tokens` / `completion_tokens` / `total_tokens`，并计算 `feedback_score = 1` 占已评价样本的百分比。
-
----
-
-## 5. 部署架构与安全设计 (`infra/`)
-
-### 5.1 Docker Compose 服务拓扑
-
-| 服务名 | 镜像 / 构建 | 端口映射 | 关键健康检查与启动依赖 |
-| :--- | :--- | :--- | :--- |
-| `postgres` | `postgres:16-alpine` | `5432:5432` | `pg_isready -U episcope` |
-| `redis` | `redis:7-alpine` | `6379:6379` | `redis-cli ping` |
-| `minio` | `minio/minio:latest` | `9000:9000` (API), `9001:9001` (Console) | `curl -f http://localhost:9000/minio/health/live` |
-| `minio-init` | `minio/mc:latest` (一次性) | - | 等待 `minio` healthy，创建 `episcope-data` bucket 并设置 Range CORS |
-| `api` | `infra/docker/api.Dockerfile` | `8000:8000` | 依赖 `postgres`/`redis`/`minio-init`；启动入口自动执行 `alembic upgrade head && python scripts/seed.py && uvicorn` |
-| `web` | `infra/docker/web.Dockerfile` (Nginx) | `3000:80` | 依赖 `api` healthy；Nginx 反代 `/api/` 至 `http://api:8000` 并为 `/api/v1/agent/chat` 显式关闭 `proxy_buffering off` 与 `proxy_cache off` 以保证 SSE 实时流式推送 |
-
-### 5.2 Nginx SSE 与 Range 代理关键配置要点
-- SSE 路由 `/api/v1/agent/chat`：`proxy_http_version 1.1; proxy_set_header Connection ''; proxy_buffering off; proxy_read_timeout 120s;`
-- Range 媒体路由 `/api/v1/media/stream/`：`proxy_set_header Range $http_range; proxy_set_header If-Range $http_if_range; proxy_buffering off;`
-
----
-
-## 6. 验证与质量保障策略
-
-| 验证层级 | 验证工具与方式 | 覆盖重点 |
+| 模块 | 代表端点 | 鉴权与特性 |
 | :--- | :--- | :--- |
-| **前端静态与单测** | `tsc --noEmit` + `eslint` + `vitest` | `MasterClock` 二分插值精度、SoA 切片索引正确性、`PrecheckAnalyzer` 边界用例、`AgentActionDispatcher` 白名单安全测试 |
-| **前端性能与同步实测** | 内置 `PerfHud` + 烧录时间码视频 + React Render 计数器 | 播放态 60 FPS、React 零高频重渲染、音画/3D/曲线偏差 `< 16ms`、Worker `ArrayBuffer` 零拷贝验证 |
-| **后端自动化测试** | `pytest` + `httpx.AsyncClient` | RBAC 权限矩阵（200/403）、质检状态机与乐观锁（409）、HTTP Range `206/416` 字节精度、Agent Tool 护栏与超时降级 |
-| **全栈端到端验收** | `docker compose up --build` + 浏览器实测 | 冷启动自动 Seed、登录不同角色完成审核流转、EpiCopilot 对话触发 3D 视口精确跳转并核对 Observability Trace |
+| **认证与 SSO** | `POST /auth/login`, `POST /auth/register`, `POST /auth/accept-invite`, `GET /auth/sso/authorize`, `POST /auth/sso/callback` | JWT + 自助开户 + 邀请加入 + OIDC SSO |
+| **轨迹与媒体** | `GET/POST /episodes`, `GET /episodes/{id}/media/urls`, `GET /media/stream/{key}`, `GET /media/episodes/{id}/sprite.jpg` | `org_id` 强隔离 + `episodes:read` + RFC 9110 Range 206 + `5×4` 雪碧图 |
+| **入湖与版本** | `POST /uploads/multipart/{init,complete}`, `PUT /uploads/multipart/{id}/parts/{n}`, `GET/POST /episodes/{id}/events`, `GET/POST /datasets/versions`, `GET /datasets/versions/diff` | `ingest:write` / `datasets:read` + SHA-256 秒传去重 |
+| **质检与 Agent** | `POST /episodes/{id}/status`, `POST /episodes/{id}/annotations`, `POST /agent/chat`, `GET /agent/traces`, `GET /agent/metrics/summary` | 乐观锁状态机 + `qa:write` / `agent:invoke` + SSE 视口联动 |
+| **AI 视觉与 BYOC** | `POST/GET /vision/episodes/{id}/vlm-qa`, `POST /vision/search`, `GET/POST /byoc/buckets`, `POST /byoc/buckets/{id}/{test,presign,activate}` | `ffmpeg 2x2` VLM + 语义搜帧 + Fernet AWS SigV4 |
+| **企业与监控** | `/enterprise/{orgs,projects,devices,members,invites,sso,api-keys,billing/*,license/*,audit-logs/export,webhooks/stripe}`, `GET /metrics` | Ed25519 验签 + Stripe HMAC + Prometheus 指标 |

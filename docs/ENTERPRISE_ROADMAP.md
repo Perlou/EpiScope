@@ -195,21 +195,21 @@ erDiagram
 
 ---
 
-## 7. 从 v1.0 到 v2.0 商业上线的 12 周分阶段执行路线
+## 7. 从 v1.0 到 v2.0 商业上线的分阶段执行路线与当前交付状态
 
-| 里程碑 | 周期 | 核心工程交付 | 商业化阶段目标 |
-| :--- | :--- | :--- | :--- |
-| **M1 · Studio 工作台工业化（消除 Demo 感）** | **第 1–3 周** | • `IDataSource` 抽象 + **本地拖拽零上传直开 `.mcap`/`.parquet`/`.urdf`/`.mp4`**<br>• **动态面板注册中心**（新增 Topic 树、Raw Messages、自定义 Plot 表达式、日志面板）+ **Layout 持久化/导入导出**<br>• 3D 升级：**PointCloud2 点云 + TF 坐标系树 + 真实 STL/GLTF Mesh** + **Foxglove WebSocket 实时真机连机** | **上线免费公测版（PLG 获客）**：任何机器人工程师打开网址拖入自己的 `.mcap`/`.parquet` 就能用，立刻具备专业产品质感 |
-| **M2 · 真实数据入湖、切片版本化与 Python SDK** | **第 4–6 周** | • S3 Presigned Multipart 大文件分片上传 UI（断点续传）<br>• Celery/Redis 异步后台 Worker（MCAP/LeRobot 归一化、短 GOP 转码、缩略图雪碧图、数值预检）<br>• **Events 片段标注裁剪 + 不可变 Dataset Versioning + `episcope-sdk` Python 包** | **开启种子付费客户交付**：可直接对接数采工厂和具身实验室真实 TB 级数据流，签下首批付费合同 |
-| **M3 · 多租户 SaaS 底座与商业化计费** | **第 7–9 周** | • `Organization → Project → Device` 多租户改造 + PG RLS<br>• 成员邀请、Scoped API Key、飞书/OIDC SSO<br>• **Billing & Usage Center**：席位/存储/流量实时计量、Stripe & 微信支付宝订阅、私有化 Ed25519 License 验签 | **具备完整自动化 SaaS 创收 + 私有化年费授权交付能力** |
-| **M4 · VLM 视觉质检、以文搜帧与 BYOC** | **第 10–12 周** | • 异步 VLM 关键帧语义质检（自动判别任务成败/抓空/碰撞）<br>• `pgvector` + SigLIP 视觉向量检索（自然语言搜异常视频片段）<br>• BYOC 客户自有 S3/OSS 挂载与企业级 K8s Helm Chart | **构筑高毛利商业壁垒**，切入头部主机厂高客单价 Enterprise 年度订单 |
+| 里程碑 | 状态 | 核心工程交付 | 商业化阶段目标 |
+| :--- | :---: | :--- | :--- |
+| **M1 · Studio 工作台工业化（消除 Demo 感）** | ✅ 已完成 | • `IDataSource` + **本地拖拽零上传直开 `.mcap`/`.parquet`/`.urdf`/`.mp4`**<br>• **9 面板动态注册中心**（Topic 树、Raw Messages、Plot 表达式、诊断日志）+ **Layout 持久化/导入导出**<br>• **PointCloud2 点云 + TF 坐标系树 + STL Mesh + Franka/ALOHA 双机型** + **Foxglove WebSocket 真机流** | **免费公测获客（PLG）**：打开官网即用 Foxglove 级 Studio，零门槛体验 |
+| **M2 · 真实数据入湖、切片版本化与 Python SDK** | ✅ 已完成 | • 分片断点续传 + SHA-256 秒传去重 + 异步入湖转码管线<br>• **Events 子任务切片 + 不可变 Dataset Versioning & Diff + `episcope-sdk` Python 包 & `episcope` CLI** | **种子付费客户交付**：直连数采基地与算法训练集群 |
+| **M3 · 多租户 SaaS 底座与商业化计费** | ✅ 已完成 | • `Organization → Project → Device` 多租户 + **核心表 `org_id` 强隔离**<br>• 自助开户、**成员邀请与角色管理**、**Enforced Scoped API Keys**、**飞书/钉钉/Okta OIDC SSO**<br>• **Billing Center**：实时计量、结账账单、**Stripe HMAC Webhook**、审计 CSV 导出、**Ed25519 非对称离线 License** | **自动化 SaaS 创收 + 企业私有化年费授权交付** |
+| **M4 · VLM 视觉质检、以文搜帧与 BYOC** | ✅ 已完成 | • `ffmpeg 2x2` Contact Sheet 低成本 VLM 语义质检（`< ¥0.02/条`）<br>• 双语多模态向量搜帧 + PostgreSQL **`pgvector` HNSW** 迁移<br>• **Fernet 加密 BYOC + AWS SigV4 预签名** + **完整 K8s Helm Chart（API/Web/Worker/Ingress/HPA）** | **高毛利 AI 壁垒 + 头部主机厂 Enterprise 年度大单** |
+| **Track A / C / B 深度收官与视觉升级** | ✅ 已完成 | • **ROS 2 CDR 原生二进制解码**（`JointState`/`PointCloud2`/`CompressedImage`）<br>• **2D 相机 1–4x 缩放平移与画框质检** + **时间轴 `5×4` 悬停缩略图雪碧图**<br>• 商业官网门户、**亮/暗双色高对比大字号主题**、Prometheus `/metrics`、独立 Worker 与前端分包瘦身 89.5% | **Production-Ready RC**：具备直接上线公测与客户演示交付条件 |
 
 ---
 
-## 8. 建议的下一步立即行动（从 M1 启动）
+## 8. 商业化上线前清单（Go-Live Checklist）
 
-为了让你**最快看到“从 Demo 质变为 Foxglove 级商业工作台”的直观跃迁**，推荐按 **M1 → M2 → M3 → M4** 推进。其中 **M1 的第一刀** 建议立即落地以下 4 个最具震撼力的工业级能力：
-1. **本地真实文件拖拽即开（Drag & Drop `.mcap` / `.parquet` / `.mp4` / `.urdf`）**——集成官方 `@mcap/core`，拖入任意真实 ROS 2 / LeRobot 文件浏览器秒开；
-2. **动态面板中心 + Layout 保存/切换/导出**——支持自由增删面板、多布局模板持久化；
-3. **Topic 数据流树 + Raw Messages 原始帧检查器 + Plot 数学表达式**——完整复刻 Foxglove Studio 核心调试交互；
-4. **3D 场景升级（PointCloud2 点云渲染 + TF 坐标系树 + 真实 STL Mesh 加载）+ Foxglove WebSocket 实时真机流接入**。
+全部研发工作已闭环并通过 CI（前端 `13/13` 单测 + 后端 `30/30` 测试全绿）。对外公测上线前仅需完成生产运维配置（详见 [生产部署与运维手册](./DEPLOYMENT.md)）：
+1. 在云主机 / K8s 集群中部署 Docker Compose 或 Helm Chart，配置域名与 TLS 证书；
+2. 注入真实生产环境变量（`JWT_SECRET_KEY`、`LLM_API_KEY`、`STRIPE_WEBHOOK_SECRET`、`LICENSE_ED25519_PUBLIC_KEY_B64`）；
+3. 接入 Prometheus/Grafana 采集 `/metrics`，开启定时 PostgreSQL 备份与对象存储生命周期策略。

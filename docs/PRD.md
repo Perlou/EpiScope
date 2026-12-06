@@ -1,125 +1,91 @@
-# EpiScope 1.0 — 产品需求规格说明书（PRD）
+# EpiScope 2.0 — 产品需求规格说明书（PRD）
 
-- **文档版本**：v1.0
-- **关联文档**：[详细技术设计文档](./DESIGN.md) | [全栈工程实施规划](../ARCHITECTURE_PLAN.md)
-- **适用范围**：EpiScope 1.0 全栈具身智能数据运营、3D 多模态可视化与智能质检平台
+- **文档版本**：v2.0（Production-Ready RC）
+- **关联文档**：[详细技术设计文档](./DESIGN.md) | [全栈架构规划](../ARCHITECTURE_PLAN.md) | [商业化路线图](./ENTERPRISE_ROADMAP.md) | [生产部署手册](./DEPLOYMENT.md)
+- **适用范围**：EpiScope 2.0 企业级具身智能（Embodied AI）数据运营、60 FPS 多模态 3D Studio、AI 视觉质检与商业化多租户 SaaS / 私有化平台
 
 ---
 
 ## 1. 产品背景与核心目标
 
-在具身智能（Embodied AI）VLA / Imitation Learning 的数据闭环中，遥操作采集产生的多模态 Episode 数据（多视角视频 + 高频关节状态 + 控制指令 + URDF 运动学模型）普遍面临三大痛点：
-1. **数据资产散落难检索**：海量 Episode 缺乏按机器人型号、任务、质量指标、审核状态的多维管理与追踪。
-2. **肉眼看视频难发现底层控制缺陷**：传统播放器无法将多路视频、3D 机械臂姿态与关节 `observation.state` / `action` 曲线帧级对齐，导致掉帧、关节速度跳变、控制器跟踪滞后等隐蔽脏数据混入训练集。
-3. **人工质检效率低、缺乏智能辅助**：人工逐帧排查数百条长轨迹耗时极高，且缺少可审计的质检流转状态机与可观测的 AI 辅助排查手段。
+在具身智能（Embodied AI）VLA 与模仿学习的数据闭环中，机器人遥操作采集的多模态录包（多视角相机 + 高频关节状态/指令 + 深度点云 + URDF 运动学）面临五大核心痛点：
+1. **格式碎片化与查看门槛高**：产线同时存在 ROS 2 `.mcap`（CDR 二进制）、LeRobot `.parquet`、`.urdf/.stl` 与多路 `.mp4`，传统工具无法在浏览器内零上传帧级对齐回放。
+2. **隐蔽控制缺陷难靠肉眼发现**：掉帧、关节速度跳变、策略跟踪滞后、抓取滑脱等脏数据极易混入训练集。
+3. **数据集不可复现、质检流程不可审计**：缺少不可变训练集版本快照、子任务切片（Events）与 RBAC 状态机审计链。
+4. **缺少面向商业化与大客户的安全底座**：数采基地与主机厂需要多租户强隔离、成员邀请、企业 OIDC SSO、BYOC 数据不出 VPC 及断网私有化授权。
+5. **高昂的人工与 VLM 质检成本**：逐帧调用 VLM 成本极高，必须结合零成本 CPU 数值预检与低成本关键帧拼图把单条成本压至 `< ¥0.02`。
 
-**EpiScope 1.0 的核心目标**：构建一体化全栈平台，完整打通机器人遥操作数据的 **入库管理 $\rightarrow$ 自动预检 $\rightarrow$ 帧级 3D 多模态同步回放 $\rightarrow$ 人工复核与 RBAC 状态流转 $\rightarrow$ AI 智能体辅助排查与可观测性治理** 闭环。
-
----
-
-## 2. 用户角色与权限模型（RBAC）
-
-| 角色 (`role`) | 典型用户 | 核心诉求 | 核心权限边界 |
-| :--- | :--- | :--- | :--- |
-| **管理员 (`admin`)** | 数据平台负责人 | 全局数据治理、异常工单重审、监控 AI 助手成本与效果 | 拥有全部读写权限；可撤回已通过工单；可查看全员 `EpiCopilot` Trace 与观测指标 |
-| **质检员 (`reviewer`)** | 数据标注/质检工程师 | 高效定位异常帧、复核预检告警、标注问题、执行通过/驳回 | 可认领与流转 `pending`/`in_review`/`rejected` 状态；可创建与解决人工标注；可查看本人 Agent Trace |
-| **算法工程师 (`algorithm`)** | 具身算法研究员 | 导入新采数据集、排查跟踪误差、筛选高质量 `approved` 数据用于训练 | 可入库 Episode 与触发重跑预检；对质检标注与状态流转为**只读**（不可直接审批通过）；可使用 `EpiCopilot` 分析数据 |
+**EpiScope 2.0 核心目标**：打造对标 Foxglove 与 Rerun 的具身智能专属数据闭环平台，打通 **零上传 3D Studio 调试 → 分片入湖与异步转码 → 自动预检 + VLM 语义质检 + 2D 画框复核 → 不可变训练集版本化与 Python SDK/CLI 拉取 → 多租户商业计费与私有化交付** 的端到端闭环。
 
 ---
 
-## 3. 功能需求清单（Functional Requirements）
+## 2. 用户角色、组织层级与权限模型（RBAC + Scoped API Keys）
 
-> 优先级说明：**P0** = v1.0 核心必做（架构红线）；**P1** = v1.0 体验闭环关键项；**P2** = 需求评审建议纳入的 v1.1 增强项。
+### 2.1 多租户组织层级
+`Organization（企业租户）` → `Project（数据项目）` → `Device（采数机台）` / `Episode（轨迹）` / `DatasetVersion（训练版本）`，核心数据按 `org_id` 强隔离。
 
-### 3.1 数据中台与资产检索（FR-01）
+### 2.2 角色权限矩阵
 
-| 编号 | 需求项 | 优先级 | 详细需求描述 |
-| :--- | :--- | :---: | :--- |
-| FR-01.1 | 多维检索与排序 | P0 | 支持按 `dataset_name`、`robot_type`、`task_name`（模糊搜索）、`qa_status`、`has_anomalies`、`min_drop_frames`、`min_tracking_rmse` 筛选，并支持按创建时间、掉帧数、跟踪 RMSE、时长排序与分页。 |
-| FR-01.2 | Episode 入库与 LeRobot 兼容 | P0 | 支持标准 LeRobot v2 Schema（Parquet 含 `timestamp`, `frame_index`, `observation.state`, `action` + 多路 MP4 + URDF）入库注册，自动提取帧数、FPS、时长与关节列表。 |
-| FR-01.3 | Range 流式媒体分发 | P0 | 所有 MP4 视频与 Parquet 数据均需支持 HTTP Range (`206 Partial Content`) 分片按需传输，避免未播放即全量下载大文件。 |
-| FR-01.4 | 训练子集 Manifest 导出 | P2 | *（建议新增）* 支持将当前筛选结果（如 `qa_status=approved`）一键导出为标准 JSON/Parquet 路径清单，直接对接下游模型训练管线。 |
+| 角色 (`role`) | 典型用户 | 核心权限边界 |
+| :--- | :--- | :--- |
+| **系统管理员 (`admin`)** | 企业 Owner / 平台负责人 | 全量读写权限；管理组织/项目/机台、邀请成员与变更角色、配置飞书/钉钉/Okta OIDC SSO、挂载 BYOC 云存储、订阅结账、激活 Ed25519 离线 License、导出合规审计 CSV、查看全员 Agent Trace |
+| **质检工程师 (`reviewer`)** | 数采基地质检 / 标注员 | 认领/通过/驳回质检工单、时间轴人工打标、2D 相机画框缺陷标注、Events 子任务切片、触发 VLM 视觉质检与语义搜帧、查看本人 Agent Trace |
+| **算法研究员 (`algorithm`)** | 具身算法 / 训练工程师 | 分片上传入湖、重跑自动预检、冻结不可变数据集版本与 Diff、签发 Scoped API Key、使用 `episcope-sdk` / CLI 拉取训练集与语义搜帧；质检状态流转只读 |
 
-### 3.2 高性能 3D 多模态同步回放引擎（FR-02）
-
-| 编号 | 需求项 | 优先级 | 详细需求描述 |
-| :--- | :--- | :---: | :--- |
-| FR-02.1 | 单一事实来源主时钟 | P0 | 全局 `MasterClock` 统一驱动 3D 视口、多路视频与 uPlot 曲线；支持播放/暂停、倍速（`0.25x / 0.5x / 1x / 2x`）、时间轴拖拽、单帧步进（`±1 frame`），同步误差严格 **$< 16\text{ ms}$**。 |
-| FR-02.2 | 3D URDF 机械臂渲染 | P0 | 基于 Three.js + `urdf-loader` 加载机器人 URDF，在根节点统一执行 `-Math.PI / 2` 旋转（ROS Z-up $\rightarrow$ Three.js Y-up）；支持轨道相机旋转/缩放/视角重置，支持高亮指定异常关节（发光材质 + 悬浮标注）。 |
-| FR-02.3 | 关节状态 vs 指令叠加曲线 | P0 | 基于 uPlot 实现多关节高频时间序列曲线，**同屏叠加显示** `observation.state`（实际关节角）与 `action`（目标指令角），支持按关节勾选过滤、局部时间窗缩放与跟踪误差 $|a - q|$ 观察。 |
-| FR-02.4 | 多视角视频网格同步 | P0 | 支持同时播放 1–4 路同步相机视频（如 `top`、`wrist`），连续播放平滑追帧、拖拽时防解码雪崩，并显示实时同步误差（ms）。 |
-| FR-02.5 | 可拖拽多面板工作台 | P0 | 基于 `Dockview` 提供灵活可拖拽/缩放/停靠的多面板 IDE 式布局（Episode 列表、3D 视口、多路视频、关节曲线、质检复核、EpiCopilot）。 |
-| FR-02.6 | 末端轨迹线与快捷键 | P2 | *（建议新增）* 3D 视口可选叠加末端执行器（EEF）运动轨迹线；提供高频质检快捷键（`Space`、`←/→`、`[/]` 跳转上下异常点）。 |
-
-### 3.3 自动预检与人工质检闭环（FR-03）
-
-| 编号 | 需求项 | 优先级 | 详细需求描述 |
-| :--- | :--- | :---: | :--- |
-| FR-03.1 | 自动异常预检扫描 | P0 | 自动扫描：① **掉帧**（默认帧间隔 $> 40\text{ ms}$，并支持按 FPS 自适应规则 $\Delta t > \max(1.5/\text{fps}, 40\text{ ms})$）；② **关节速度突变**（$|\Delta q_j / \Delta t| > v_{\max}$）；③ **跟踪误差超限**（$|a_j - q_j|$ 持续超阈值）。结果持久化并在时间轴与 uPlot 生成可视化彩色标记点，点击标记点即刻跳转对应时间戳。 |
-| FR-03.2 | 质检工单状态机 | P0 | 强制执行状态迁移：`pending` $\rightarrow$ `in_review` $\rightarrow$ `approved` / `rejected`（驳回必填原因），`rejected` 可重审进入 `in_review`，`approved` 仅 `Admin` 可撤回重审；采用乐观锁防止多人并发覆盖。 |
-| FR-03.3 | 人工时间戳打标 | P0 | 质检员可在当前播放帧一键创建人工标注（起止时间、类别、严重度、关联关节、备注），并可标记预检告警为“已解决（Resolved）”。 |
-| FR-03.4 | 全链路审计日志 | P0 | 每次状态变更与关键质检操作自动写入不可变 `audit_logs`（操作人、角色、原状态、目标状态、原因、时间），可在面板实时回溯。 |
-| FR-03.5 | 扩展预检规则（限位/静止段） | P2 | *（建议新增）* 增加 NaN/Inf 数值检测、URDF 物理限位越界检测与首尾无效静止帧占比统计。 |
-
-### 3.4 EpiCopilot 智能质检助手与可观测性（FR-04）
-
-| 编号 | 需求项 | 优先级 | 详细需求描述 |
-| :--- | :--- | :---: | :--- |
-| FR-04.1 | 原生 Function Calling 对话 | P0 | 基于 OpenAI 兼容 SDK（支持 Gemini / DeepSeek）实现原生多轮 Tool Calling，通过 SSE 流式返回思考步骤、工具调用状态卡片与最终分析结论。 |
-| FR-04.2 | 三大核心业务工具 | P0 | ① `query_episodes(filter)`：自然语言查库检索异常/特定状态 Episode；② `analyze_episode_qa(episode_id)`：读取结构化预检报告、误差排名与人工标注；③ `seek_viewport(timestamp, highlight_joint)`：下发前端联动指令。 |
-| FR-04.3 | 视口主动联动 | P0 | 当 Agent 触发 `seek_viewport` 时，前端接收 SSE `client_action` 并直接驱动 `MasterClock.seek()` 暂停至异常帧，同时在 3D 视口高亮目标关节并在 uPlot 自动聚焦异常时间窗。 |
-| FR-04.4 | Agent Observability 监控面板 | P0 | 独立记录每轮对话的 `trace_id`、命中工具列表、LLM/Tool/总耗时、Prompt/Completion Token、执行状态及人工点赞/点踩反馈；提供可视化监控弹窗展示 P50/P95 延迟、工具分布、Token 消耗与好评率。 |
-| FR-04.5 | 超时与离线降级 | P1 | LLM API 未配置或发生超时/限流时，自动切换至确定性规则引擎执行基础检索/分析/跳转并标记 `status=fallback`，保障系统全场景可演示。 |
-
-### 3.5 工程运维与性能可观测（FR-05）
-
-| 编号 | 需求项 | 优先级 | 详细需求描述 |
-| :--- | :--- | :---: | :--- |
-| FR-05.1 | 本地一键容器编排 | P0 | 通过 `infra/docker-compose.yml` 一键拉起 PostgreSQL、Redis、MinIO、API、Web 及自动数据初始化（Migration + Seed）。 |
-| FR-05.2 | 实时性能监控浮窗 | P1 | 前端可开关 `PerfHud` 悬浮窗，展示实时 3D FPS、音画/3D 最大同步漂移（ms）、JS 堆内存与近期 API P95 响应耗时。 |
-| FR-05.3 | CI 质量门禁 | P1 | GitHub Actions 自动执行前端 Lint/Typecheck/Build 与后端 Ruff/Pytest 测试。 |
+### 2.3 Scoped API Key 细粒度权限
+支持签发 `epi_live_...` 密钥并限定作用域：`episodes:read`、`ingest:write`、`datasets:read`、`qa:write`、`agent:invoke`，服务端在对应接口强制校验，越权返回 `403`。
 
 ---
 
-## 4. 核心业务流程
+## 3. 功能需求全景（Functional Requirements — 全部已交付）
 
-### 4.1 质检复核与 AI 辅助排查主流程
+### 3.1 工业级 3D 多模态 Studio 工作台（FR-01）
 
-```mermaid
-flowchart LR
-    A["1. Episode 入库\n(Parquet + MP4 + URDF)"] --> B["2. 自动预检扫描\n(掉帧 / 速度突变 / 跟踪误差)"]
-    B --> C["3. 状态: pending\n进入待检池"]
-    C --> D["4. Reviewer 认领\n状态 -> in_review"]
-    D --> E["5. 3D + 视频 + 曲线\n帧级同步回放"]
-    E <--> F["EpiCopilot 辅助排查\nquery / analyze / seek_viewport"]
-    E --> G{"6. 人工复核决策"}
-    G -- "数据合格" --> H["approved\n写入 audit_logs"]
-    G -- "存在严重缺陷\n(必填原因)" --> I["rejected\n写入 audit_logs"]
-    I -- "重新复核" --> D
-```
+| 编号 | 需求项 | 状态 | 详细规格 |
+| :--- | :--- | :---: | :--- |
+| FR-01.1 | 60 FPS 主时钟与零重渲染 | ✅ | `MasterClock` 单例经二分查找 + Lerp 驱动 Three.js、uPlot、多路视频与时间轴 DOM Ref，同步误差 `< 16ms`，连续播放期间 React 零高频重渲染。 |
+| FR-01.2 | 本地拖拽与 ROS 2 CDR 解析 | ✅ | 全屏拖拽直开 `.mcap`（原生解码 JSON 与 **ROS 2 CDR 二进制 `JointState` / `PointCloud2` / `CompressedImage`**）、`.parquet`、`.urdf + .stl`、`.mp4`。 |
+| FR-01.3 | Foxglove WebSocket 真机流 | ✅ | 实现 `foxglove.websocket.v1` 协议连接真机，内置 30Hz 模拟推流器供无硬件即刻测试。 |
+| FR-01.4 | 多机型 3D 视口与点云/TF | ✅ | 内置 `Franka Panda 7-DOF` 与 `ALOHA 双臂协同台` URDF 一键切换（严格 Z-up → Y-up）；支持真实 PointCloud2 着色（高度/距离/RGB）、TF 坐标系树与 EEF 轨迹线。 |
+| FR-01.5 | 安全 Plot 表达式与动态布局 | ✅ | `uPlot` 同屏叠加 `state` vs `action` 与无 `eval` 数学表达式（`vel()`/`abs()`/`act[i]-obs[i]`）；Dockview 9 面板动态添加、3 套预设与布局 JSON 导入/导出。 |
+| FR-01.6 | 2D 相机画框与时间轴雪碧图 | ✅ | 多视角相机支持 `1x–4x` 缩放平移与直接拖拽画 2D 缺陷 Bounding Box（自动回写质检标注）；时间轴悬停零重渲染展示 `5×4` 缩略图雪碧图与异常/事件提示。 |
+| FR-01.7 | 亮色/暗色高可读性双主题 | ✅ | 顶栏与官网一键切换暗色/亮色模式（`localStorage` 持久化），3D/uPlot/Dockview/时间轴实时联动；暗色中性灰满足 WCAG AA+，全局字号舒适可读。 |
+
+### 3.2 工业级数据入湖、切片、版本化与开发者 SDK（FR-02）
+
+| 编号 | 需求项 | 状态 | 详细规格 |
+| :--- | :--- | :---: | :--- |
+| FR-02.1 | 分片断点续传与异步入湖 | ✅ | 浏览器端计算 SHA-256 秒传去重、分片上传、后台队列与独立 Worker 进程（`python -m app.worker`）完成解析、短 GOP `faststart` 转码与 PyArrow 预检。 |
+| FR-02.2 | HTTP 206 Range 流式分发 | ✅ | MP4、Parquet 与时间轴雪碧图均支持高效缓存与 RFC 9110 `206 Partial Content` / `416` 分片读取。 |
+| FR-02.3 | Events 子任务切片 | ✅ | 在时间轴上标记 `reach / grasp / place / failure` 等子任务片段并彩色渲染，便于按片段清洗训练数据。 |
+| FR-02.4 | 不可变数据集版本与 Diff | ✅ | 按状态/机型冻结不可变训练快照（生成 SHA-256 Manifest），支持任意两版本新增/删减/帧数 Diff 对比。 |
+| FR-02.5 | `episcope-sdk` 与 `episcope` CLI | ✅ | 独立可安装 Python 包，提供 `EpiScopeClient`（上传/拉取版本/语义搜帧）与 `episcope upload\|pull\|search\|versions` 命令行工具。 |
+
+### 3.3 自动化预检、质检状态机与 AI 视觉壁垒（FR-03）
+
+| 编号 | 需求项 | 状态 | 详细规格 |
+| :--- | :--- | :---: | :--- |
+| FR-03.1 | CPU 数值预检 | ✅ | 自适应掉帧检测（$\max(1.5/\text{fps}, 40\text{ ms})$）、关节速度突变、持续跟踪误差、NaN 检测及关节 RMSE 排名。 |
+| FR-03.2 | RBAC 质检状态机与审计 | ✅ | 强制状态迁移 + 乐观锁 (`409 Conflict`) + 结构化驳回标签 + 全量不可变 `audit_logs`（支持 Admin 导出 UTF-8 BOM CSV）。 |
+| FR-03.3 | `EpiCopilot 2.0` 与可观测性 | ✅ | 原生 `openai.AsyncOpenAI` 4 大 Tool（`query_episodes`、`analyze_episode_qa`、`seek_viewport`、`search_visual_frames`），SSE 直接联动 3D 视口跳转高亮；内置离线降级与 `agent_traces` P95/Token/好评率监控。 |
+| FR-03.4 | 低成本 VLM 视觉语义质检 | ✅ | 通过 `ffmpeg 2x2` Contact Sheet 抽取关键帧拼图送多模态 VLM（无 Key 自动启发式回退），单条成本 `< ¥0.02`，输出任务成败预测、置信度与可跳转缺陷帧。 |
+| FR-03.5 | 自然语言以文搜帧 | ✅ | 64 维双语多模态向量检索（支持 PostgreSQL `pgvector` HNSW 索引），输入自然语言毫秒定位匹配帧并一键跨 Episode 跳转 3D 视口。 |
+
+### 3.4 商业化多租户 SaaS、企业安全与云原生运维（FR-04）
+
+| 编号 | 需求项 | 状态 | 详细规格 |
+| :--- | :--- | :---: | :--- |
+| FR-04.1 | 商业官网与自助开户 | ✅ | Foxglove 风格产品官网与 4 档定价门户（`/?view=landing`），支持外部访客自助创建独立多租户组织。 |
+| FR-04.2 | 成员邀请与企业 OIDC SSO | ✅ | 管理员生成 7 天邀请码（受席位上限校验）、变更成员角色/移出成员；支持配置飞书/钉钉/Okta/GitHub OIDC SSO 及邮箱域名白名单与 JIT 建号。 |
+| FR-04.3 | 商业计费、Webhook 与 License | ✅ | 实时席位/存储/AI 配额计量、在线结账账单（`INV-...`）、Stripe Webhook 真实 HMAC-SHA256 验签与幂等防重放、**Ed25519 非对称离线 License**（`EPILIC2....`）。 |
+| FR-04.4 | BYOC 自有云存储 | ✅ | 支持挂载阿里云 OSS / AWS S3 / MinIO / GCS，Fernet 加密保存凭证并通过 `boto3` 生成真实 AWS SigV4 直读预签名 URL。 |
+| FR-04.5 | 监控与容器化私有交付 | ✅ | 暴露 Prometheus `/metrics` 指标，提供 Docker Compose（含 `pgvector` + `worker`）与完整 K8s Helm Chart（含 Ingress/HPA）。 |
 
 ---
 
-## 5. 非功能性需求（Non-Functional Requirements）
+## 4. 非功能需求验收基准（NFR）
 
-| 类别 | 量化指标要求 |
-| :--- | :--- |
-| **前端渲染性能** | 3D 视口 + uPlot + 双路视频回放稳定 **$\ge 58$ FPS**（目标 60 FPS）；连续播放期间 React 组件高频重渲染次数 = **0**。 |
-| **多模态同步精度** | 3D 机械臂姿态、uPlot 游标与多路视频帧时间偏差 **$< 16\text{ ms}$**（60Hz 单帧预算内）。 |
-| **数据加载性能** | Parquet 在 Web Worker 侧通过 Range 读取与 SoA `Transferable` 零拷贝移交，20s Episode 切换加载耗时 **$< 300\text{ ms}$**；浏览器仅 LRU 缓存最多 2 条 Episode 内存。 |
-| **API 与 Agent 可靠性** | 常规检索 API P95 **$< 200\text{ ms}$**；Agent 单次 LLM 调用超时 `15s`、总 SSE 超时 `35s`，具备 100% 确定性降级兜底。 |
-| **安全与鉴权** | 密码哈希存储（Argon2/Bcrypt）；JWT Bearer 鉴权；所有写接口强制校验 RBAC 角色与 Pydantic 参数边界，杜绝 SQL 注入与非法 Tool 指令。 |
-| **离线可用性** | 内置零外网依赖 Panda URDF + 幂等种子脚本（真实 Parquet + 烧录时间码 MP4），完全断网环境下仍可完整跑通所有核心功能。 |
-
----
-
-## 6. 需求评审建议与演进路线（v1.0 vs v1.1）
-
-在落地评审中，以下 **6 项高价值改进** 建议按阶段纳入（前 3 项已直接融入 v1.0 底层设计以防返工，后 3 项规划为 v1.1 迭代）：
-
-1. **【v1.0 底层已吸收】自适应掉帧阈值**：除保留 `> 40ms` 基准外，预检配置同时支持基于数据集 FPS 的自适应阈值 $\max(1.5 / \text{fps}, 40\text{ ms})$，避免 50Hz 数据漏检或 20Hz 数据全量误报。
-2. **【v1.0 底层已吸收】视频入库短 GOP + FastStart 硬约束**：入库与种子转码强制 `keyint=15` 与 `-movflags +faststart`，否则浏览器端 Range 拖拽无法满足 `< 16ms` 同步体验。
-3. **【v1.0 底层已吸收】结构化驳回原因 + 认领乐观锁**：状态流转接口强制携带 `expected_current_status` 防止多质检员并发覆盖；支持结构化异常分类便于后续统计数据良率。
-4. **【v1.1 建议】3D 末端轨迹线（EEF Trail）与子任务分段（Subtask Tagging）**：直接在 3D 场景渲染末端 Link 空间轨迹，并支持标定 `reach/grasp/place` 区间。
-5. **【v1.1 建议】训练子集导出（Training Manifest Export）**：按 `approved` 状态与质量分数一键导出训练清单，彻底闭环“采集 → 质检 → 训练”。
-6. **【v1.1 建议】Agent 草稿标注工具（`suggest_annotation`）**：在人工确认前提下由 `EpiCopilot` 预填标注表单，进一步压缩单条 Episode 复核耗时。
+- **渲染性能**：3D 视口稳定 `60 FPS`，播放期间 `TimelineBar` React 重渲染次数为 `0`，前端主入口包 `< 200 kB`（实测 `187.7 kB` / gzip `54.5 kB`）。
+- **多模态同步**：3D 机械臂、uPlot 游标与多路视频同步漂移 `< 16 ms`。
+- **安全隔离**：严格多租户 `org_id` 边界、API Key 细粒度 Scope 强校验、非对称 Ed25519 验签、Fernet 密文凭证存储、所有外部输入 Pydantic v2 强校验。
+- **质量门禁**：全量自动化测试 100% 通过（前端 `13/13` Vitest + 后端 `30/30` Pytest），零 Lint / TypeScript / 构建告警。

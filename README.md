@@ -1,11 +1,17 @@
 # EpiScope 2.0 — 企业级具身智能数据运营、3D 多模态 Studio 与商业化平台
 
-> 对标 Foxglove Studio 与 Rerun 的全栈具身智能（Embodied AI）商业化数据平台：集 **60 FPS 零上传多模态 3D Studio、大文件分片入湖与数据集版本化、Python SDK、多租户 SaaS 商业计费、VLM 视觉语义质检、自然语言以文搜帧、BYOC 客户自有云存储与私有化 K8s Helm 交付** 于一体。
+> 对标 Foxglove Studio 与 Rerun 的全栈具身智能（Embodied AI）商业化数据平台：集 **60 FPS 零上传多模态 3D Studio（含原生 ROS 2 CDR 点云、2D 画框标注、时间轴雪碧图与亮暗双色主题）、大文件分片入湖与数据集版本化、Python SDK & CLI、多租户强隔离 SaaS 计费与 OIDC SSO、VLM 视觉语义质检、以文搜帧、BYOC 自有云存储及私有化 K8s Helm 交付** 于一体。
 
-- **商业化与企业级架构蓝图**：[docs/ENTERPRISE_ROADMAP.md](./docs/ENTERPRISE_ROADMAP.md)
-- **需求规格说明书**：[docs/PRD.md](./docs/PRD.md)
-- **详细技术设计文档**：[docs/DESIGN.md](./docs/DESIGN.md)
-- **全栈架构规划**：[ARCHITECTURE_PLAN.md](./ARCHITECTURE_PLAN.md)
+### 文档导航
+
+| 文档 | 说明 |
+| :--- | :--- |
+| **[ARCHITECTURE_PLAN.md](./ARCHITECTURE_PLAN.md)** | 全栈系统架构图、工程红线、完整目录树与全里程碑交付清单 |
+| **[docs/PRD.md](./docs/PRD.md)** | 产品需求规格说明书（v2.0 功能矩阵、RBAC 权限与业务流程） |
+| **[docs/DESIGN.md](./docs/DESIGN.md)** | 系统与详细技术设计（SoA、ROS 2 CDR、Ed25519、BYOC SigV4、VLM 与数据库设计） |
+| **[docs/ENTERPRISE_ROADMAP.md](./docs/ENTERPRISE_ROADMAP.md)** | 商业模式、定价策略、毛利红线与 M1–M4 + Track A/C/B 落地状态 |
+| **[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)** | 生产部署与离线私有化运维手册（Docker / K8s Helm / Ed25519 / BYOC / SSO / Prometheus） |
+| **[packages/episcope-sdk/README.md](./packages/episcope-sdk/README.md)** | 官方 Python SDK 与 `episcope` CLI 开发者使用指南 |
 
 ---
 
@@ -13,29 +19,21 @@
 
 ### 1. Foxglove / Rerun 级 60 FPS 工业 Studio 工作台 (`apps/web/`)
 - **纯 TS 零重渲染渲染引擎**：`MasterClock` 单例直驱 Three.js（`urdf-loader` + `STLLoader`）、`uPlot` 游标、多路 `<video>`（`rVFC` 同步误差 `< 16ms`）与时间轴 DOM Ref；Web Worker（`Comlink` + `hyparquet` + `@mcap/core`）以通道优先 SoA 零拷贝移交主线程。
-- **零上传本地直开 + 真机实时流**：支持浏览器全屏拖拽 `.mcap`（ROS 2 / Foxglove）、`.parquet`（LeRobot v2）、`.urdf + .stl`、`.mp4` 秒开，并原生实现 `foxglove.websocket.v1` 真机 WebSocket 直连与 30Hz 模拟推流。
-- **3D 渲染与多面板生态**：PointCloud2 深度点云（高度/距离/RGB）、TF 坐标系树、EEF 3D 轨迹线、无 `eval` 安全数学表达式 Plot 曲线、Topic 数据流树、Raw Messages 逐帧 Diff、系统诊断日志与 9 面板动态 Dockview 布局持久化（导入/导出 JSON）。
+- **原生 ROS 2 CDR 二进制解析 + 真机实时流**：内置零依赖 `Ros2CdrDecoder` 直接解码二进制 `.mcap` 中的 `sensor_msgs/msg/JointState`、`sensor_msgs/msg/PointCloud2`（真实 XYZ + RGB 点云）与 `sensor_msgs/msg/CompressedImage`；支持全屏拖拽 `.mcap`/`.parquet`/`.urdf+.stl`/`.mp4` 秒开，以及 `foxglove.websocket.v1` 真机 WebSocket 直连。
+- **多机型 3D + 2D 画框 + 时间轴雪碧图 + 亮暗双色主题**：内置 `Franka Panda 7-DOF` 与 `ALOHA 双臂协同台` URDF 一键切换、PointCloud2 点云、TF 坐标系树、2D 相机 `1x–4x` 缩放平移与直接画框写入质检标注、鼠标悬停时间轴 `5×4` 缩略图雪碧图预览、亮色/暗色高对比双主题一键切换，以及首屏主包 `187.7 kB` 极致分包懒加载。
 
-### 2. 工业级数据入湖、Events 切片、数据集版本化与 Python SDK (`packages/episcope-sdk/`)
-- **客户端分片断点续传**：浏览器 SHA-256 秒传去重 + 512KB/片分片上传 + 异步后台流水线（格式解析 → `ffmpeg` 短 GOP `faststart` 转码 → PyArrow 数值预检）。
+### 2. 工业级数据入湖、Events 切片、数据集版本化与 Python SDK/CLI (`packages/episcope-sdk/`)
+- **客户端分片断点续传 + 独立异步 Worker**：浏览器 SHA-256 秒传去重 + 分片上传 + 独立 `python -m app.worker` 异步流水线（格式解析 → `ffmpeg` 短 GOP `faststart` 转码 → PyArrow 数值预检）。
 - **Events 切片与不可变训练集版本**：子任务时间轴切片（`reach / grasp / place / failure`）、冻结不可变数据集版本（SHA-256 Manifest）与任意两版本增量/删减 Diff。
-- **`episcope-sdk` Python 包**：两行代码直连 PyTorch / LeRobot 训练管线：
-  ```python
-  from episcope import EpiScopeClient
+- **`episcope-sdk` 与 `episcope` CLI**：支持命令行一键上传/拉取/语义搜帧与两行 Python 代码直连 PyTorch / LeRobot 训练管线（详见 [SDK 文档](./packages/episcope-sdk/README.md)）。
 
-  client = EpiScopeClient("http://127.0.0.1:8001", api_key="epi_live_...")
-  ds = client.load_dataset_version("<version_id>")
-  ds.download_to_dir("./training_data")
-  ```
+### 3. 多租户 SaaS 强隔离、商业化计费与企业准入 (`apps/api/`)
+- **真·多租户隔离与企业准入**：商业官网与定价门户（`/?view=landing`）、自助企业开户（`POST /api/v1/auth/register`）、核心业务表 `org_id` 强隔离、团队席位邀请与成员角色管理、飞书/钉钉/Okta/GitHub **企业 OIDC SSO 单点登录**，以及 **Scoped API Key 细粒度 Scope 强制拦截**。
+- **商业计费、合规与非对称离线 License**：4 档商业套餐（`Free` / `Pro ¥199` / `Team ¥499` / `Enterprise ¥250,000+/年`）、实时用量计量、结账账单（`INV-...`）、**Stripe Webhook 真实 HMAC-SHA256 验签防重放**、SOC2/等保审计 CSV 导出，以及 **Ed25519 非对称公私钥离线 License**（`EPILIC2.<payload>.<sig>`）。
 
-### 3. 多租户 SaaS、商业化计费与合规治理 (`apps/api/`)
-- **自助开户与多租户隔离**：支持自助注册新企业租户（`POST /api/v1/auth/register`）、`Organization → Project → Device` 机队资产与心跳监控、JWT + Scoped API Keys（`X-API-Key` / `Bearer epi_live_...`）双轨鉴权。
-- **商业化计费与私有化授权**：4 档商业套餐（`Free` / `Pro ¥199` / `Team ¥499` / `Enterprise ¥250,000+/年`）、实时用量计量、支付宝/微信/Stripe 在线结账账单（`INV-...`）、SOC2/等保不可变审计日志 CSV/JSON 导出，以及断网私有化 HMAC-SHA256 离线 License（`EPILIC.<payload>.<sig>`）。
-
-### 4. AI 护城河与企业云原生
-- **`EpiCopilot 2.0` 原生智能体 + Observability**：基于 `openai.AsyncOpenAI` 原生多轮 Function Calling（`query_episodes`、`analyze_episode_qa`、`seek_viewport`、`search_visual_frames`），SSE 直接联动 3D 视口跳转高亮，内置确定性规则降级与 `agent_traces` 全链路延迟/Token/好评率监控。
-- **VLM 视觉语义质检与以文搜帧**：低成本关键帧拼图 VLM 语义质检（`< ¥0.02/条`）+ 64 维双语多模态向量余弦检索，输入自然语言（如「关节速度突变碰撞」「夹爪滑脱」）毫秒级定位并跳转 3D 视口。
-- **BYOC 客户自有云存储与 Helm Chart**：支持直连客户自有阿里云 OSS / AWS S3 / MinIO 桶（数据不出客户 VPC），并内置 K8s 私有化 Helm 模板 [infra/helm/episcope/](./infra/helm/episcope/)。
+### 4. AI 视觉护城河与企业云原生
+- **`EpiCopilot 2.0` + VLM 视觉质检 + 以文搜帧**：原生 `openai.AsyncOpenAI` 多轮 Function Calling（4 大 Tool 联动 3D 视口跳转高亮 + `agent_traces` 可观测性）；`ffmpeg` 2×2 关键帧拼图低成本 VLM 视觉质检（`< ¥0.02/条`）+ 64 维双语多模态向量以文搜帧（含 PostgreSQL `pgvector` HNSW 迁移）。
+- **BYOC 客户自有云存储 + Prometheus + K8s Helm**：Fernet 加密存储客户阿里云 OSS / AWS S3 / MinIO 凭证并通过 `boto3` 生成真实 AWS SigV4 预签名直读 URL；内置 Prometheus `/metrics` 与完整生产级 K8s Helm Chart（[infra/helm/episcope/](./infra/helm/episcope/)）。
 
 ---
 
@@ -43,73 +41,53 @@
 
 ### 方式一：Docker Compose 一键全栈启动（推荐）
 
-包含 PostgreSQL 16、Redis 7、MinIO（自动建桶）、FastAPI（自动执行 Alembic v2 迁移与幂等 Seed）与 Nginx 前端：
+包含 `pgvector/pgvector:pg16`、`redis:7`、`minio`、`api`、`worker` 与 `web`：
 
 ```bash
 cp .env.example .env
-# 可选：在 .env 中填入 LLM_API_KEY（DeepSeek 或 Gemini）；留空则自动使用内置规则降级引擎
 make up
 ```
 
 启动完成后访问：
-- **EpiScope 2.0 Studio**：`http://localhost:3000`
+- **EpiScope 2.0 Studio**：`http://localhost:3000`（产品官网：`http://localhost:3000/?view=landing`）
 - **FastAPI OpenAPI 文档**：`http://localhost:8000/docs`
+- **Prometheus 监控指标**：`http://localhost:8000/metrics`
 - **MinIO 控制台**：`http://localhost:9001`
 
 ### 方式二：本地开发启动（轻量零 Docker 模式）
 
 ```bash
-# 1. 安装前后端依赖
+# 1. 安装依赖
 pnpm install
 cd apps/api && uv sync --python 3.12 --extra dev && cd ../..
 
-# 2. 初始化本地种子数据（3 个 RBAC 账号、8 条真实 Parquet/短 GOP MP4、默认企业租户/机队/BYOC/向量索引）
+# 2. 初始化种子数据（3 个 RBAC 账号、8 条真实 Parquet/MP4、租户/机队/BYOC/向量索引）
 make seed-api
 
-# 3. 启动后端 API（终端 1）
+# 3. 分别启动后端 API、异步 Worker（可选）与前端 Studio
 make dev-api
-
-# 4. 启动前端工作台（终端 2）
+make dev-worker
 make dev-web
 ```
 
-### 方式三：Kubernetes 私有化 Helm 部署
-
-```bash
-helm upgrade --install episcope ./infra/helm/episcope \
-  --namespace episcope --create-namespace \
-  --set enterprise.licenseKey="EPILIC.<payload>.<signature>"
-```
-
 ---
 
-## 演示账号（RBAC 权限隔离）
+## 演示账号（默认密码：`EpiScope123!`）
 
-所有演示账号默认密码均为 **`EpiScope123!`**，可在顶栏点击角色胶囊一键切换，或点击「创建新企业租户」自助注册：
-
-| 角色 | 邮箱 | 权限说明 |
+| 角色 | 邮箱 | 核心权限 |
 | :--- | :--- | :--- |
-| **系统管理员 (`admin`)** | `admin@episcope.dev` | 全权限、订阅结账、BYOC 挂载、离线 License 激活、合规审计日志导出、全员 Agent Trace |
-| **质检工程师 (`reviewer`)** | `reviewer@episcope.dev` | 认领/通过/驳回质检工单、当前帧人工打标、Events 切片、VLM 质检与语义搜帧 |
-| **算法研究员 (`algorithm`)** | `algo@episcope.dev` | 分片上传入湖、重跑预检、冻结数据集版本与 Diff、签发 API Key |
+| **系统管理员 (`admin`)** | `admin@episcope.dev` | 全权限、订阅结账、成员邀请、OIDC SSO、BYOC 挂载、Ed25519 License、审计导出 |
+| **质检工程师 (`reviewer`)** | `reviewer@episcope.dev` | 质检工单流转、2D 相机画框与帧级打标、Events 切片、VLM 质检与语义搜帧 |
+| **算法研究员 (`algorithm`)** | `algo@episcope.dev` | 分片上传入湖、预检重跑、冻结数据集版本与 Diff、签发 Scoped API Key |
 
 ---
 
-## 常用快捷键
+## 常用快捷键 & 本地全量 CI
 
-| 快捷键 | 功能 |
-| :--- | :--- |
-| `Space` | 播放 / 暂停主时钟 |
-| `←` / `→` | 逐帧单步后退 / 前进 |
-| `[` / `]` | 跳转至上一处 / 下一处异常告警帧并高亮对应关节 |
-| `Esc` | 清除 3D 视口关节高亮与异常提示 |
-
----
-
-## 本地全量 CI 验证
+- `Space` 播放/暂停 · `←` / `→` 逐帧步进 · `[` / `]` 跳转上下异常告警帧 · `Esc` 清除 3D 关节高亮
 
 ```bash
 make ci-local
 ```
 
-一次执行前端 `tsc --noEmit`、`eslint`、`vitest`（11 项单测）、`vite build` 以及后端 `ruff check` 与 `pytest`（19 项端到端测试）。
+一次执行前端 `tsc`、`eslint`、`vitest`（**13 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**30 项**）。
