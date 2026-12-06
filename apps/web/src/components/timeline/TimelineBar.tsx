@@ -107,7 +107,17 @@ export function TimelineBar() {
             : ann.category === 'velocity_spike'
               ? '#f97316'
               : '#eab308';
-        ctx.fillRect(x1, trackTop + 4, w, trackH - 8);
+        ctx.fillRect(x1, trackTop + 3, w, trackH - 10);
+      }
+
+      // M2 Timeline Event subtask spans (bottom 4px lane)
+      const events = useEpisodeStore.getState().timelineEvents;
+      for (const ev of events) {
+        const x1 = (ev.start_time_sec / safeDur) * cssW;
+        const x2 = (ev.end_time_sec / safeDur) * cssW;
+        const w = Math.max(x2 - x1, 6);
+        ctx.fillStyle = ev.color || '#38bdf8';
+        ctx.fillRect(x1, cssH - 4, w, 3);
       }
 
       // Crisp electric violet playhead needle + diamond cap

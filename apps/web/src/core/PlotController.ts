@@ -1,4 +1,5 @@
 import uPlot from 'uplot';
+import { evaluatePlotExpression } from '@/core/ExpressionEngine';
 import type { PrecheckAnomaly } from '@/workers/types';
 import type { TimelineBuffer } from './TimelineBuffer';
 
@@ -20,11 +21,14 @@ const ANOMALY_COLORS: Record<string, string> = {
   nan_value: 'rgba(239, 68, 68, 0.45)',
 };
 
+const EXPR_COLORS = ['#e879f9', '#a3e635', '#facc15', '#fb7185'];
+
 export interface PlotConfigState {
   selectedJointIndices: number[];
   showAction: boolean;
   showErrorMode: boolean;
   highlightedJointName: string | null;
+  customExpressions: string[];
 }
 
 /**
@@ -45,6 +49,7 @@ export class PlotController {
     showAction: true,
     showErrorMode: false,
     highlightedJointName: null,
+    customExpressions: [],
   };
   private readonly resizeObserver: ResizeObserver;
   private isPointerScrubbing = false;
@@ -169,6 +174,22 @@ export class PlotController {
             alpha: 0.72,
           });
         }
+      }
+    }
+
+    // Evaluate Foxglove-style custom math expressions safely on SoA channels
+    for (let eIdx = 0; eIdx < this.config.customExpressions.length; eIdx++) {
+      const expr = this.config.customExpressions[eIdx];
+      try {
+        const computed = evaluatePlotExpression(expr, buf);
+        data.push(computed);
+        series.push({
+          label: `ƒ(${expr})`,
+          stroke: EXPR_COLORS[eIdx % EXPR_COLORS.length],
+          width: 2.0,
+        });
+      } catch {
+        // Invalid expressions are surfaced in the UI input bar
       }
     }
 

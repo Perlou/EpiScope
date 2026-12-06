@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { apiClient, type ApiUser, type UserRole } from '@/services/apiClient';
+import { apiClient, type ApiUser, type PlanTier, type UserRole } from '@/services/apiClient';
 
 const TOKEN_STORAGE_KEY = 'episcope_jwt_token';
 
@@ -42,6 +42,13 @@ interface AuthStoreState {
 
   bootstrapAuth: () => Promise<void>;
   loginWithCredentials: (email: string, password: string) => Promise<boolean>;
+  registerOrganization: (input: {
+    email: string;
+    password: string;
+    username: string;
+    orgName: string;
+    planTier?: PlanTier;
+  }) => Promise<boolean>;
   quickLoginRole: (role: UserRole) => Promise<boolean>;
   switchMode: (mode: DataSourceMode) => void;
   setShowLoginModal: (show: boolean) => void;
@@ -104,6 +111,35 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       set({
         authLoading: false,
         authError: err instanceof Error ? err.message : '登录失败',
+      });
+      return false;
+    }
+  },
+
+  registerOrganization: async (input) => {
+    set({ authLoading: true, authError: null });
+    try {
+      const resp = await apiClient.register({
+        email: input.email,
+        password: input.password,
+        username: input.username,
+        org_name: input.orgName,
+        plan_tier: input.planTier ?? 'free',
+      });
+      localStorage.setItem(TOKEN_STORAGE_KEY, resp.access_token);
+      set({
+        token: resp.access_token,
+        user: resp.user,
+        mode: 'api',
+        apiReachable: true,
+        authLoading: false,
+        showLoginModal: false,
+      });
+      return true;
+    } catch (err) {
+      set({
+        authLoading: false,
+        authError: err instanceof Error ? err.message : '注册失败',
       });
       return false;
     }

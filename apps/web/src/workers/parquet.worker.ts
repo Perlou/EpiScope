@@ -1,9 +1,11 @@
 import * as Comlink from 'comlink';
-import { parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
+import { parquetMetadataAsync, parquetReadObjects, type AsyncBuffer } from 'hyparquet';
+import { parseMcapBytes } from '@/core/McapParser';
 import { analyzeSoAEpisode } from '@/core/PrecheckAnalyzer';
 import { createRangeAsyncBuffer } from '@/services/rangeAsyncBuffer';
 import type {
   EpisodeWorkerApi,
+  LocalMcapWorkerResult,
   MockEpisodePreset,
   ParquetLoadRequest,
   SoAEpisodePayload,
@@ -243,6 +245,105 @@ const workerApi: EpisodeWorkerApi = {
       payload.frameIndices.buffer,
       payload.obsState.buffer,
       payload.action.buffer,
+    ]);
+  },
+
+  async parseLocalParquetBuffer(
+    fileName: string,
+    rawBuffer: ArrayBuffer,
+  ): Promise<SoAEpisodePayload> {
+    const file: AsyncBuffer = {
+      byteLength: rawBuffer.byteLength,
+      slice: (start: number, end?: number) => rawBuffer.slice(start, end),
+    };
+    const metadata = await parquetMetadataAsync(file);
+    const availableCols = new Set(
+      metadata.schema.map((s) => s.name).filter((n): n is string => Boolean(n)),
+    );
+    const wantedCols = ['timestamp', 'frame_index', 'observation.state', 'action'].filter((c) =>
+      availableCols.has(c),
+    );
+    const rows = await parquetReadObjects({
+      file,
+      metadata,
+      columns: wantedCols.length > 0 ? wantedCols : undefined,
+    });
+
+    const numFrames = rows.length;
+    const firstState = numFrames > 0 ? toNumberArray(rows[0]['observation.state']) : [];
+    const numJoints = Math.max(firstState.length, 1);
+    const jointNames = Array.from({ length: numJoints }, (_, i) =>
+      i < DEFAULT_PANDA_JOINTS.length ? DEFAULT_PANDA_JOINTS[i] : `joint_${i + 1}`,
+    );
+
+    const timestamps = new Float64Array(numFrames);
+    const frameIndices = new Int32Array(numFrames);
+    const obsState = new Float32Array(numJoints * numFrames);
+    const action = new Float32Array(numJoints * numFrames);
+    const t0 = numFrames > 0 ? Number(rows[0]['timestamp'] ?? 0) : 0;
+
+    for (let i = 0; i < numFrames; i++) {
+      const row = rows[i];
+      timestamps[i] = Number(row['timestamp'] ?? i / 30) - t0;
+      frameIndices[i] = Number(row['frame_index'] ?? i);
+      const sArr = toNumberArray(row['observation.state']);
+      const aArr = toNumberArray(row['action']);
+      for (let j = 0; j < numJoints; j++) {
+        obsState[j * numFrames + i] = sArr[j] ?? 0;
+        action[j * numFrames + i] = aArr[j] ?? sArr[j] ?? 0;
+      }
+    }
+
+    const durationSec = numFrames > 1 ? timestamps[numFrames - 1] - timestamps[0] : 0;
+    const fps = durationSec > 0 && numFrames > 1 ? Math.round((numFrames - 1) / durationSec) : 30;
+    const { anomalies, summary } = analyzeSoAEpisode(
+      timestamps,
+      frameIndices,
+      obsState,
+      action,
+      jointNames,
+      fps,
+    );
+
+    const cleanCode = fileName.replace(/\.parquet$/i, '').slice(0, 32);
+    const payload: SoAEpisodePayload = {
+      episodeId: `local-pq-${Date.now()}`,
+      episodeCode: cleanCode,
+      datasetName: 'local/parquet-file',
+      robotType: 'franka_panda',
+      taskName: `本地 Parquet 文件 (${fileName})`,
+      urdfUrl: '/robots/panda/panda_primitive.urdf',
+      fps,
+      numFrames,
+      numJoints,
+      durationSec,
+      jointNames,
+      timestamps,
+      frameIndices,
+      obsState,
+      action,
+      anomalies,
+      precheckSummary: summary,
+    };
+
+    return Comlink.transfer(payload, [
+      payload.timestamps.buffer,
+      payload.frameIndices.buffer,
+      payload.obsState.buffer,
+      payload.action.buffer,
+    ]);
+  },
+
+  async parseLocalMcapBuffer(
+    fileName: string,
+    rawBuffer: ArrayBuffer,
+  ): Promise<LocalMcapWorkerResult> {
+    const parsed = parseMcapBytes(fileName, rawBuffer);
+    return Comlink.transfer(parsed, [
+      parsed.payload.timestamps.buffer,
+      parsed.payload.frameIndices.buffer,
+      parsed.payload.obsState.buffer,
+      parsed.payload.action.buffer,
     ]);
   },
 

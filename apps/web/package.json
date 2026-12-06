@@ -13,6 +13,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
+    "@mcap/core": "^2.4.0",
     "comlink": "^4.4.2",
     "dockview": "^8.11.1",
     "hyparquet": "^1.12.1",

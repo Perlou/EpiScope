@@ -7,6 +7,7 @@ import {
   type ApiAuditLog,
   type ApiEpisode,
   type ApiQAAnnotation,
+  type ApiTimelineEvent,
   type EpisodeFilterParams,
   type QAStatus,
 } from '@/services/apiClient';
@@ -196,6 +197,7 @@ interface EpisodeStoreState {
   filters: EpisodeFilterParams;
   activeEpisodeId: string | null;
   activeMeta: ActiveEpisodeMeta | null;
+  timelineEvents: ApiTimelineEvent[];
   auditLogs: ApiAuditLog[];
   bufferVersion: number;
   loading: boolean;
@@ -226,6 +228,14 @@ interface EpisodeStoreState {
     comment: string;
   }) => Promise<void>;
   toggleAnnotationResolved: (annotationId: string, resolved: boolean) => Promise<void>;
+  createTimelineEvent: (input: {
+    label: string;
+    startTimeSec: number;
+    endTimeSec: number;
+    color: string;
+    note?: string;
+  }) => Promise<void>;
+  deleteTimelineEvent: (eventId: string) => Promise<void>;
 
   toggleJointSelection: (jointIndex: number) => void;
   setSelectedJointIndices: (indices: number[]) => void;
@@ -239,6 +249,7 @@ export const useEpisodeStore = create<EpisodeStoreState>((set, get) => ({
   filters: { qa_status: '', has_anomalies: false, q: '', sort_by: 'code_asc' },
   activeEpisodeId: null,
   activeMeta: null,
+  timelineEvents: [],
   auditLogs: [],
   bufferVersion: 0,
   loading: false,
@@ -309,10 +320,11 @@ export const useEpisodeStore = create<EpisodeStoreState>((set, get) => ({
     try {
       if (mode === 'api' && token && !item.preset) {
         // Real full-stack Range loading via Web Worker + hyparquet
-        const [mediaUrls, apiAnns, apiLogs] = await Promise.all([
+        const [mediaUrls, apiAnns, apiLogs, apiEvents] = await Promise.all([
           apiClient.fetchMediaUrls(token, episodeId),
           apiClient.fetchAnnotations(token, episodeId),
           apiClient.fetchAuditLogs(token, episodeId),
+          apiClient.fetchTimelineEvents(token, episodeId),
         ]);
 
         const parquetUrl =
@@ -353,6 +365,7 @@ export const useEpisodeStore = create<EpisodeStoreState>((set, get) => ({
 
         set((state) => ({
           activeMeta: extractMeta(buffer!.payload, resolvedVideos, item.qaStatus, 'api', mappedAnns),
+          timelineEvents: apiEvents,
           auditLogs: apiLogs,
           bufferVersion: state.bufferVersion + 1,
           loading: false,
@@ -373,6 +386,7 @@ export const useEpisodeStore = create<EpisodeStoreState>((set, get) => ({
       masterClock.loadBuffer(buffer, 0);
       set((state) => ({
         activeMeta: extractMeta(buffer!.payload, item.videoUrls ?? {}, item.qaStatus, 'offline_mock'),
+        timelineEvents: [],
         auditLogs: [],
         bufferVersion: state.bufferVersion + 1,
         loading: false,
@@ -470,6 +484,43 @@ export const useEpisodeStore = create<EpisodeStoreState>((set, get) => ({
       }));
     } catch (err) {
       set({ error: err instanceof Error ? err.message : '更新标注状态失败' });
+    }
+  },
+
+  createTimelineEvent: async (input) => {
+    const meta = get().activeMeta;
+    const { mode, token } = useAuthStore.getState();
+    if (!meta || mode !== 'api' || !token) return;
+    try {
+      const created = await apiClient.createTimelineEvent(token, meta.episodeId, {
+        label: input.label,
+        start_time_sec: input.startTimeSec,
+        end_time_sec: input.endTimeSec,
+        color: input.color,
+        note: input.note,
+      });
+      set((s) => ({
+        timelineEvents: [...s.timelineEvents, created].sort(
+          (a, b) => a.start_time_sec - b.start_time_sec,
+        ),
+      }));
+      masterClock.seek(masterClock.getCurrentTime());
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : '创建事件切片失败' });
+    }
+  },
+
+  deleteTimelineEvent: async (eventId) => {
+    const { mode, token } = useAuthStore.getState();
+    if (mode !== 'api' || !token) return;
+    try {
+      await apiClient.deleteTimelineEvent(token, eventId);
+      set((s) => ({
+        timelineEvents: s.timelineEvents.filter((e) => e.id !== eventId),
+      }));
+      masterClock.seek(masterClock.getCurrentTime());
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : '删除事件切片失败' });
     }
   },
 

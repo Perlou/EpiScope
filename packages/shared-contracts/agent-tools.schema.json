@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EpiCopilot Tools Schema",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "query_episodes",
+        "description": "按机器人型号、任务名称、质检状态或自动预检异常指标检索平台中的 Episode 列表。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "filter": {
+              "type": "object",
+              "properties": {
+                "robot_type": { "type": "string" },
+                "task_name": { "type": "string" },
+                "qa_status": { "type": "string", "enum": ["pending", "in_review", "approved", "rejected"] },
+                "has_anomalies": { "type": "boolean" },
+                "min_drop_frames": { "type": "integer", "minimum": 0 },
+                "min_tracking_rmse": { "type": "number", "minimum": 0 },
+                "sort_by": {
+                  "type": "string",
+                  "enum": ["created_at_desc", "drop_frame_count_desc", "tracking_rmse_desc", "duration_desc"],
+                  "default": "drop_frame_count_desc"
+                },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["filter"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "analyze_episode_qa",
+        "description": "获取指定 Episode 的详细自动预检报告、异常时间点列表、关节跟踪误差排名及人工质检标注。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "episode_id": {
+              "type": "string",
+              "description": "Episode UUID 或编号（例如 EP-2026-0001）"
+            }
+          },
+          "required": ["episode_id"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "seek_viewport",
+        "description": "驱动前端 3D 视口、多视角相机与关节曲线游标精确跳转至目标时间戳，并高亮指定异常关节。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "timestamp": { "type": "number", "minimum": 0 },
+            "highlight_joint": { "type": ["string", "null"] },
+            "episode_id": { "type": ["string", "null"] },
+            "pause": { "type": "boolean", "default": true },
+            "zoom_window_sec": { "type": "number", "minimum": 0.5, "maximum": 15, "default": 3.0 },
+            "reason": { "type": "string" }
+          },
+          "required": ["timestamp"],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

@@ -119,7 +119,17 @@ export interface MockEpisodePreset {
   injectAnomalies: boolean;
 }
 
+import type { DiagnosticLogEntry, TopicChannelInfo } from '@/core/DataSourceTypes';
+
+export interface LocalMcapWorkerResult {
+  payload: SoAEpisodePayload;
+  topics: TopicChannelInfo[];
+  diagnostics: DiagnosticLogEntry[];
+}
+
 export interface EpisodeWorkerApi {
   parseParquetFromUrl(req: ParquetLoadRequest): Promise<SoAEpisodePayload>;
+  parseLocalParquetBuffer(fileName: string, buffer: ArrayBuffer): Promise<SoAEpisodePayload>;
+  parseLocalMcapBuffer(fileName: string, buffer: ArrayBuffer): Promise<LocalMcapWorkerResult>;
   generateMockEpisode(preset: MockEpisodePreset): Promise<SoAEpisodePayload>;
 }

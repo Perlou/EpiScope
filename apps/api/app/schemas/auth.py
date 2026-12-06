@@ -1,13 +1,22 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.models.tenant import PlanTier
 from app.models.user import UserRole
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+    username: str = Field(..., min_length=2, max_length=64)
+    org_name: str = Field(..., min_length=2, max_length=128)
+    plan_tier: PlanTier = PlanTier.FREE
 
 
 class UserOut(BaseModel):

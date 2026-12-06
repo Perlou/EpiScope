@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -29,17 +30,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.database import AsyncSessionLocal, engine
 from app.core.security import hash_password
 from app.core.storage import storage_client
+from app.main import _ensure_additive_columns
 from app.models import (
     AgentTrace,
     AuditLog,
     Base,
+    ByocStorageConfig,
+    DatasetVersion,
+    Device,
+    DeviceStatus,
     Episode,
+    FrameEmbedding,
+    Organization,
+    OrganizationMember,
+    PlanTier,
+    Project,
     QAStatus,
+    StorageProvider,
+    TimelineEvent,
     TraceStatus,
     User,
     UserRole,
+    VlmQaJob,
 )
+from app.schemas.pipeline import DatasetVersionCreate
+from app.schemas.vision import VlmQaRunRequest
+from app.services.byoc_service import encrypt_byoc_credentials
+from app.services.dataset_service import create_dataset_version
 from app.services.precheck_service import run_episode_precheck
+from app.services.vision_service import index_episode_frames, run_vlm_qa_job
 
 PANDA_JOINTS = [
     "panda_joint1",
@@ -298,6 +317,7 @@ async def seed_all() -> None:
     storage_client.ensure_bucket()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_additive_columns)
 
     async with AsyncSessionLocal() as db:
         # 1. Seed 3 RBAC demo users
@@ -521,7 +541,214 @@ async def seed_all() -> None:
             ]
             db.add_all(sample_traces)
 
+        # 4. Seed sample TimelineEvents on EP-2026-0001 and 1 frozen DatasetVersion
+        if seeded_episodes:
+            ep0 = seeded_episodes[0]
+            existing_events = (
+                await db.execute(select(TimelineEvent).where(TimelineEvent.episode_id == ep0.id))
+            ).scalars().all()
+            if not existing_events:
+                db.add_all(
+                    [
+                        TimelineEvent(
+                            episode_id=ep0.id,
+                            author_id=reviewer_user.id,
+                            label="接近目标 (reach)",
+                            start_time_sec=0.5,
+                            end_time_sec=4.0,
+                            color="#38bdf8",
+                            note="机械臂从初始位姿平滑移动至目标方块上方",
+                        ),
+                        TimelineEvent(
+                            episode_id=ep0.id,
+                            author_id=reviewer_user.id,
+                            label="抓取方块 (grasp)",
+                            start_time_sec=4.5,
+                            end_time_sec=9.2,
+                            color="#a78bfa",
+                            note="夹爪闭合抓取并抬升，期间 8.53s 出现 J3 速度尖峰",
+                        ),
+                        TimelineEvent(
+                            episode_id=ep0.id,
+                            author_id=reviewer_user.id,
+                            label="放置归位 (place)",
+                            start_time_sec=10.0,
+                            end_time_sec=16.5,
+                            color="#34d399",
+                            note="末端移动至放置区并张开夹爪",
+                        ),
+                    ]
+                )
+
+            existing_vers = (await db.execute(select(DatasetVersion))).scalars().all()
+            if not existing_vers:
+                await create_dataset_version(
+                    db,
+                    DatasetVersionCreate(
+                        name="franka-pick-place",
+                        version_tag="v1.0-clean",
+                        description="首批人工审核通过的 Franka Panda 高质量训练基线版本",
+                        qa_status=QAStatus.APPROVED,
+                    ),
+                    admin_user,
+                )
+
+        # 5. Seed Enterprise Tenant: Default Organization, Members, Projects & Devices
+        org = (
+            await db.execute(select(Organization).where(Organization.slug == "acme-robotics"))
+        ).scalar_one_or_none()
+        if org is None:
+            org = Organization(
+                name="Acme Robotics Inc.",
+                slug="acme-robotics",
+                plan_tier=PlanTier.TEAM,
+                seat_limit=50,
+                storage_gb_limit=1024.0,
+                ai_quota_monthly=5000,
+            )
+            db.add(org)
+            await db.flush()
+
+        for role, user in users_by_role.items():
+            mem = (
+                await db.execute(
+                    select(OrganizationMember).where(
+                        OrganizationMember.org_id == org.id,
+                        OrganizationMember.user_id == user.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if mem is None:
+                db.add(
+                    OrganizationMember(
+                        org_id=org.id,
+                        user_id=user.id,
+                        org_role="owner" if role == UserRole.ADMIN else role.value,
+                    )
+                )
+
+        seed_projects = [
+            (
+                "franka-pick-line",
+                "Franka 桌面抓取产线",
+                "主产线遥操作与模仿学习抓取数据收集项目（30Hz/50Hz 多视角）",
+                "franka_panda",
+            ),
+            (
+                "aloha-bimanual",
+                "ALOHA 双臂精细装配",
+                "双臂精细插销、抽屉拉取与柔顺装配研究项目",
+                "aloha_bimanual",
+            ),
+        ]
+        proj_by_slug: dict[str, Project] = {}
+        for slug, name, desc, robot_type in seed_projects:
+            proj = (
+                await db.execute(
+                    select(Project).where(Project.org_id == org.id, Project.slug == slug)
+                )
+            ).scalar_one_or_none()
+            if proj is None:
+                proj = Project(
+                    org_id=org.id,
+                    name=name,
+                    slug=slug,
+                    description=desc,
+                    default_robot_type=robot_type,
+                )
+                db.add(proj)
+                await db.flush()
+            proj_by_slug[slug] = proj
+
+        seed_devices = [
+            (
+                "PANDA-RIG-01",
+                "产线 1 号 Franka 遥操台",
+                "franka_panda",
+                "v2.4.1",
+                DeviceStatus.ONLINE,
+                "franka-pick-line",
+            ),
+            (
+                "PANDA-RIG-02",
+                "产线 2 号 Franka 遥操台",
+                "franka_panda",
+                "v2.4.1",
+                DeviceStatus.ONLINE,
+                "franka-pick-line",
+            ),
+            (
+                "ALOHA-RIG-03",
+                "实验室 ALOHA 双臂采集台",
+                "aloha_bimanual",
+                "v1.9.0",
+                DeviceStatus.IDLE,
+                "aloha-bimanual",
+            ),
+        ]
+        now_utc = datetime.now(UTC)
+        for sn, name, model, fw, st, pslug in seed_devices:
+            dev = (
+                await db.execute(
+                    select(Device).where(Device.org_id == org.id, Device.serial_number == sn)
+                )
+            ).scalar_one_or_none()
+            if dev is None:
+                db.add(
+                    Device(
+                        org_id=org.id,
+                        project_id=proj_by_slug[pslug].id,
+                        serial_number=sn,
+                        name=name,
+                        robot_model=model,
+                        firmware_version=fw,
+                        status=st,
+                        last_seen_at=now_utc,
+                    )
+                )
+
+        # 6. Seed M4: BYOC Storage Bucket, VLM QA Job & Semantic Frame Embeddings
+        existing_byoc = (
+            await db.execute(select(ByocStorageConfig).where(ByocStorageConfig.org_id == org.id))
+        ).scalars().all()
+        if not existing_byoc:
+            db.add(
+                ByocStorageConfig(
+                    org_id=org.id,
+                    name="阿里云 OSS 华东1 具身私有数据湖",
+                    provider=StorageProvider.ALIYUN_OSS,
+                    bucket_name="acme-robotics-embodied-lake",
+                    region="cn-hangzhou",
+                    endpoint_url="https://oss-cn-hangzhou-internal.aliyuncs.com",
+                    path_prefix="episcope/prod/",
+                    access_key_masked="LTAI••••9K3P",
+                    secret_fingerprint="seed_oss_sha256_fp",
+                    encrypted_credentials=encrypt_byoc_credentials(
+                        "LTAI5tDemoAccessKey9K3P", "DemoSecretKeyForSigV4TestingOnly123"
+                    ),
+                    is_active=True,
+                    last_tested_at=now_utc,
+                    last_test_status="healthy",
+                    last_test_message="内网 VPC 直连校验通过（支持 HTTP 206 Range 与 Multipart 分片直传）",
+                )
+            )
+
         await db.commit()
+
+        if seeded_episodes:
+            existing_vlm = (await db.execute(select(VlmQaJob))).scalars().all()
+            if not existing_vlm:
+                await run_vlm_qa_job(
+                    db,
+                    seeded_episodes[0],
+                    admin_user,
+                    VlmQaRunRequest(sample_fps=1.0, auto_create_annotations=False),
+                )
+            existing_emb = (await db.execute(select(FrameEmbedding).limit(1))).scalar_one_or_none()
+            if existing_emb is None:
+                for ep in seeded_episodes:
+                    await index_episode_frames(db, ep)
+
         print(
             f"[seed] 完成！已就绪 {len(SEED_USERS)} 个 RBAC 账号、{len(seeded_episodes)} 条 Episode（存储模式: {storage_client.backend}）。"
         )

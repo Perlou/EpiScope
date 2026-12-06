@@ -1,0 +1,50 @@
+name: EpiScope CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  web:
+    name: Web (Typecheck, Lint, Test, Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm typecheck:web
+      - run: pnpm lint:web
+      - run: pnpm test:web
+      - run: pnpm build:web
+
+  api:
+    name: API (Ruff & Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: apps/api
+        run: uv sync --python 3.12 --extra dev
+      - name: Ruff lint
+        working-directory: apps/api
+        run: uv run ruff check app scripts tests
+      - name: Pytest suite
+        working-directory: apps/api
+        run: uv run pytest -v
+
+  docker-config:
+    name: Docker Compose Config Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f infra/docker-compose.yml config -q

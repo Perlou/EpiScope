@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import get_current_user, require_roles
+from app.core.security import require_roles, require_scope, resolve_tenant_scope
 from app.core.storage import storage_client
 from app.models.audit_log import AuditLog
 from app.models.episode import QAStatus
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/episodes", tags=["Episodes"])
 @router.get("", response_model=EpisodeListResponse)
 async def list_episodes(
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_scope("episodes:read"))],
     dataset_name: str | None = None,
     robot_type: str | None = None,
     qa_status: QAStatus | None = None,
@@ -37,8 +37,11 @@ async def list_episodes(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> EpisodeListResponse:
+    org_id, include_legacy = await resolve_tenant_scope(db, current_user)
     rows, total = await episode_service.query_episodes(
         db,
+        org_id=org_id,
+        include_legacy_unscoped=include_legacy,
         dataset_name=dataset_name,
         robot_type=robot_type,
         qa_status=qa_status,
@@ -61,7 +64,7 @@ async def list_episodes(
 @router.get("/export/manifest", response_model=TrainingManifestResponse)
 async def export_training_manifest(
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    _user: Annotated[User, Depends(require_scope("datasets:read"))],
     qa_status: QAStatus = QAStatus.APPROVED,
     robot_type: str | None = None,
     dataset_name: str | None = None,
@@ -78,9 +81,12 @@ async def export_training_manifest(
 async def get_episode(
     episode_id: str,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_scope("episodes:read"))],
 ) -> EpisodeOut:
-    ep = await episode_service.get_episode_by_id_or_code(db, episode_id)
+    org_id, include_legacy = await resolve_tenant_scope(db, current_user)
+    ep = await episode_service.get_episode_by_id_or_code(
+        db, episode_id, org_id=org_id, include_legacy_unscoped=include_legacy
+    )
     if ep is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Episode 不存在")
     return EpisodeOut.model_validate(ep)
@@ -90,9 +96,12 @@ async def get_episode(
 async def ingest_episode(
     body: EpisodeIngestRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.ALGORITHM))],
+    actor: Annotated[
+        User, Depends(require_roles(UserRole.ADMIN, UserRole.ALGORITHM, scope="ingest:write"))
+    ],
 ) -> EpisodeOut:
-    ep = await episode_service.ingest_episode(db, body, actor)
+    org_id, _ = await resolve_tenant_scope(db, actor)
+    ep = await episode_service.ingest_episode(db, body, actor, org_id=org_id)
     return EpisodeOut.model_validate(ep)
 
 
@@ -100,9 +109,14 @@ async def ingest_episode(
 async def trigger_precheck(
     episode_id: str,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.ALGORITHM))],
+    actor: Annotated[
+        User, Depends(require_roles(UserRole.ADMIN, UserRole.ALGORITHM, scope="ingest:write"))
+    ],
 ) -> EpisodeOut:
-    ep = await episode_service.get_episode_by_id_or_code(db, episode_id)
+    org_id, include_legacy = await resolve_tenant_scope(db, actor)
+    ep = await episode_service.get_episode_by_id_or_code(
+        db, episode_id, org_id=org_id, include_legacy_unscoped=include_legacy
+    )
     if ep is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Episode 不存在")
     try:
@@ -134,9 +148,12 @@ async def trigger_precheck(
 async def get_episode_media_urls(
     episode_id: str,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_scope("episodes:read"))],
 ) -> MediaUrlsResponse:
-    ep = await episode_service.get_episode_by_id_or_code(db, episode_id)
+    org_id, include_legacy = await resolve_tenant_scope(db, current_user)
+    ep = await episode_service.get_episode_by_id_or_code(
+        db, episode_id, org_id=org_id, include_legacy_unscoped=include_legacy
+    )
     if ep is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Episode 不存在")
 

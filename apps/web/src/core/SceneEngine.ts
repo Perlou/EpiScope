@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { PointCloudLayer } from './PointCloudLayer';
+import { TfTreeLayer } from './TfTreeLayer';
 import { UrdfRig } from './UrdfRig';
 import type { TimelineBuffer } from './TimelineBuffer';
 
@@ -22,6 +24,8 @@ export class SceneEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   public readonly rig: UrdfRig;
+  public readonly pointCloud: PointCloudLayer;
+  public readonly tfTree: TfTreeLayer;
 
   private readonly resizeObserver: ResizeObserver;
   private rafId: number | null = null;
@@ -74,8 +78,12 @@ export class SceneEngine {
     this.setupEnvironment();
 
     this.rig = new UrdfRig();
+    this.pointCloud = new PointCloudLayer();
+    this.tfTree = new TfTreeLayer();
     this.scene.add(this.rig.robotRoot);
     this.scene.add(this.rig.trailGroup);
+    this.scene.add(this.pointCloud.root);
+    this.scene.add(this.tfTree.root);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -138,10 +146,21 @@ export class SceneEngine {
     this.scene.add(pedestal);
   }
 
-  public async loadEpisodeRobot(buffer: TimelineBuffer): Promise<void> {
-    await this.rig.loadUrdf(buffer.payload.urdfUrl);
+  public async loadEpisodeRobot(
+    buffer: TimelineBuffer,
+    localMeshUrls?: Record<string, string>,
+    urdfOverrideUrl?: string,
+  ): Promise<void> {
+    await this.rig.loadUrdf(urdfOverrideUrl || buffer.payload.urdfUrl, localMeshUrls);
     this.rig.bindJointNames(buffer.payload.jointNames);
     this.rig.bakeEefTrajectory(buffer);
+    this.tfTree.attachRobot(this.rig.getRobot());
+  }
+
+  public applyPoseAndSyncTf(angles: Float32Array): void {
+    this.rig.applyJointAngles(angles);
+    this.rig.robotRoot.updateMatrixWorld(true);
+    this.tfTree.syncTransforms();
   }
 
   public setCameraPreset(preset: CameraPreset): void {
@@ -209,6 +228,8 @@ export class SceneEngine {
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.controls.dispose();
+    this.tfTree.dispose();
+    this.pointCloud.dispose();
     this.rig.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

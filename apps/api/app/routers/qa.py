@@ -24,7 +24,9 @@ async def transition_status(
     episode_id: str,
     body: StatusTransitionRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER))],
+    actor: Annotated[
+        User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER, scope="qa:write"))
+    ],
 ) -> EpisodeOut:
     ep = await qa_service.transition_episode_status(db, episode_id, body, actor)
     return EpisodeOut.model_validate(ep)
@@ -49,7 +51,9 @@ async def create_annotation(
     episode_id: str,
     body: QAAnnotationCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER))],
+    actor: Annotated[
+        User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER, scope="qa:write"))
+    ],
 ) -> QAAnnotationOut:
     ann = await qa_service.create_human_annotation(db, episode_id, body, actor)
     return QAAnnotationOut.model_validate(ann)

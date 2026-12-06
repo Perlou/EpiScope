@@ -1,0 +1,47 @@
+# EpiScope 2.0 Enterprise Helm Values (K8s Private Cloud / Air-Gapped)
+replicaCount:
+  api: 2
+  web: 2
+
+image:
+  api:
+    repository: registry.episcope.dev/episcope-api
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+  web:
+    repository: registry.episcope.dev/episcope-web
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+
+enterprise:
+  # Paste offline HMAC/Ed25519 License token issued for air-gapped deployment
+  licenseKey: ""
+  byoc:
+    enabled: true
+    provider: "aliyun_oss" # aws_s3 | aliyun_oss | minio | gcs
+    bucket: "acme-robotics-embodied-lake"
+    region: "cn-hangzhou"
+    endpoint: "https://oss-cn-hangzhou-internal.aliyuncs.com"
+
+postgresql:
+  enabled: true
+  image: pgvector/pgvector:pg16
+  auth:
+    database: episcope
+    username: episcope
+
+redis:
+  enabled: true
+  architecture: standalone
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  hosts:
+    - host: episcope.internal.corp
+      paths:
+        - path: /
+          pathType: Prefix

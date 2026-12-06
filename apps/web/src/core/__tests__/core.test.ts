@@ -1,5 +1,10 @@
+import { McapWriter } from '@mcap/core';
 import { describe, expect, it } from 'vitest';
-import { MasterClock } from '@/core/MasterClock';
+import { dispatchAgentClientAction } from '@/core/AgentActionDispatcher';
+import { evaluatePlotExpression } from '@/core/ExpressionEngine';
+import { masterClock, MasterClock } from '@/core/MasterClock';
+import { parseMcapBytes } from '@/core/McapParser';
+import { PointCloudLayer } from '@/core/PointCloudLayer';
 import { analyzeSoAEpisode } from '@/core/PrecheckAnalyzer';
 import { EpisodeBufferLRU, TimelineBuffer } from '@/core/TimelineBuffer';
 import { UrdfRig } from '@/core/UrdfRig';
@@ -154,5 +159,123 @@ describe('EpiScope Phase 1 Core Engines', () => {
     clock.jumpToAnomaly(1);
     expect(clock.getCurrentTime()).toBeGreaterThan(3.5);
     expect(clock.getHighlight().reason).toBeTruthy();
+  });
+
+  it('whitelists seek_viewport in AgentActionDispatcher and drives MasterClock directly', async () => {
+    const b = new TimelineBuffer(
+      buildSyntheticSoA({
+        episodeId: 'ep-dispatch',
+        episodeCode: 'EP-D',
+        taskName: 'dispatch',
+        durationSec: 15,
+        fps: 30,
+        seed: 7,
+        injectAnomalies: false,
+      }),
+    );
+    masterClock.loadBuffer(b, 0);
+
+    // Reject unknown action
+    const rejected = await dispatchAgentClientAction({
+      action: 'eval_js',
+      payload: { timestamp: 5.0 },
+    });
+    expect(rejected).toBe(false);
+
+    // Accept seek_viewport
+    const accepted = await dispatchAgentClientAction({
+      action: 'seek_viewport',
+      payload: {
+        timestamp: 7.25,
+        highlight_joint: 'panda_joint3',
+        pause: true,
+        reason: 'Agent test jump',
+      },
+    });
+    expect(accepted).toBe(true);
+    expect(masterClock.getCurrentTime()).toBeCloseTo(7.25, 2);
+    expect(masterClock.getHighlight().jointName).toBe('panda_joint3');
+  });
+
+  it('evaluates Foxglove-style Plot math expressions safely without eval()', () => {
+    const b = new TimelineBuffer(
+      buildSyntheticSoA({
+        episodeId: 'ep-expr',
+        episodeCode: 'EP-E',
+        taskName: 'expr',
+        durationSec: 6,
+        fps: 30,
+        seed: 9,
+        injectAnomalies: false,
+      }),
+    );
+
+    const diff = evaluatePlotExpression('act[2] - obs[2]', b);
+    const absErr = evaluatePlotExpression('abs(err[2])', b);
+    const vel = evaluatePlotExpression('vel(obs[0])', b);
+
+    expect(diff.length).toBe(b.numFrames);
+    expect(absErr[10]).toBeCloseTo(Math.abs(diff[10]), 5);
+    expect(vel.length).toBe(b.numFrames);
+    expect(() => evaluatePlotExpression('obs[99]', b)).toThrow();
+    expect(() => evaluatePlotExpression('window.alert(1)', b)).toThrow();
+  });
+
+  it('parses a genuine binary MCAP recording via @mcap/core and aligns PointCloud2 Z-up -> Y-up', async () => {
+    const pc = new PointCloudLayer();
+    expect(pc.root.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
+    pc.loadWorkspaceSampleCloud();
+    expect(pc.getPointCount()).toBeGreaterThan(10000);
+    pc.dispose();
+
+    const chunks: Uint8Array[] = [];
+    let pos = 0;
+    const writer = new McapWriter({
+      writable: {
+        position: () => BigInt(pos),
+        write: async (slice: Uint8Array) => {
+          const c = new Uint8Array(slice.byteLength);
+          c.set(slice);
+          chunks.push(c);
+          pos += c.byteLength;
+        },
+      },
+    });
+    await writer.start({ profile: 'ros2', library: 'vitest' });
+    const enc = new TextEncoder();
+    const sId = await writer.registerSchema({
+      name: 'sensor_msgs/msg/JointState',
+      encoding: 'jsonschema',
+      data: enc.encode('{}'),
+    });
+    const chId = await writer.registerChannel({
+      schemaId: sId,
+      topic: '/observation/state',
+      messageEncoding: 'json',
+      metadata: new Map(),
+    });
+    for (let i = 0; i < 10; i++) {
+      const ns = BigInt(1000 + i * 33_333_333);
+      await writer.addMessage({
+        channelId: chId,
+        sequence: i,
+        logTime: ns,
+        publishTime: ns,
+        data: enc.encode(JSON.stringify({ name: ['panda_joint1'], position: [i * 0.1] })),
+      });
+    }
+    await writer.end();
+
+    const full = new Uint8Array(pos);
+    let off = 0;
+    for (const c of chunks) {
+      full.set(c, off);
+      off += c.byteLength;
+    }
+
+    const parsed = parseMcapBytes('unit_test.mcap', full.buffer);
+    expect(parsed.topics.some((t) => t.name === '/observation/state')).toBe(true);
+    expect(parsed.payload.numFrames).toBe(10);
+    expect(parsed.payload.obsState[5]).toBeCloseTo(0.5, 4);
   });
 });

@@ -18,6 +18,8 @@ from app.services.precheck_service import run_episode_precheck
 async def query_episodes(
     db: AsyncSession,
     *,
+    org_id: str | None = None,
+    include_legacy_unscoped: bool = True,
     dataset_name: str | None = None,
     robot_type: str | None = None,
     qa_status: QAStatus | None = None,
@@ -33,6 +35,11 @@ async def query_episodes(
     count_stmt = select(func.count(Episode.id))
 
     filters = []
+    if org_id is not None:
+        if include_legacy_unscoped:
+            filters.append(or_(Episode.org_id == org_id, Episode.org_id.is_(None)))
+        else:
+            filters.append(Episode.org_id == org_id)
     if dataset_name:
         filters.append(Episode.dataset_name == dataset_name)
     if robot_type:
@@ -79,10 +86,21 @@ async def query_episodes(
     return rows, total
 
 
-async def get_episode_by_id_or_code(db: AsyncSession, identifier: str) -> Episode | None:
+async def get_episode_by_id_or_code(
+    db: AsyncSession,
+    identifier: str,
+    *,
+    org_id: str | None = None,
+    include_legacy_unscoped: bool = True,
+) -> Episode | None:
     stmt = select(Episode).where(
         or_(Episode.id == identifier, Episode.episode_code == identifier)
     )
+    if org_id is not None:
+        if include_legacy_unscoped:
+            stmt = stmt.where(or_(Episode.org_id == org_id, Episode.org_id.is_(None)))
+        else:
+            stmt = stmt.where(Episode.org_id == org_id)
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
@@ -90,6 +108,8 @@ async def ingest_episode(
     db: AsyncSession,
     req: EpisodeIngestRequest,
     actor: User,
+    *,
+    org_id: str | None = None,
 ) -> Episode:
     existing = await get_episode_by_id_or_code(db, req.episode_code)
     if existing is not None:
@@ -99,6 +119,7 @@ async def ingest_episode(
         )
 
     episode = Episode(
+        org_id=org_id,
         episode_code=req.episode_code,
         dataset_name=req.dataset_name,
         robot_type=req.robot_type,

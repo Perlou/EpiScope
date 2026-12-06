@@ -1,0 +1,475 @@
+import * as Comlink from 'comlink';
+import { McapWriter } from '@mcap/core';
+import { create } from 'zustand';
+import {
+  buildDefaultTopicsForBuffer,
+  buildDiagnosticsFromBuffer,
+  type DataSourceOrigin,
+  type DiagnosticLogEntry,
+  type TopicChannelInfo,
+} from '@/core/DataSourceTypes';
+import { FoxgloveLiveClient, type LiveConnectionState } from '@/core/FoxgloveLiveClient';
+import { masterClock } from '@/core/MasterClock';
+import type { PointCloudColorMode } from '@/core/PointCloudLayer';
+import { TimelineBuffer } from '@/core/TimelineBuffer';
+import { useEpisodeStore } from '@/store/useEpisodeStore';
+import { getEpisodeWorker } from '@/workers/workerClient';
+
+interface StudioStoreState {
+  dataSourceOrigin: DataSourceOrigin;
+  sourceLabel: string;
+  topics: TopicChannelInfo[];
+  diagnostics: DiagnosticLogEntry[];
+  selectedTopicName: string;
+
+  // Foxglove-style Plot custom math expressions
+  customExpressions: string[];
+
+  // 3D Layer Controls
+  showPointCloud: boolean;
+  pointCloudColorMode: PointCloudColorMode;
+  showTfTree: boolean;
+  localMeshUrls: Record<string, string>;
+
+  // Live WebSocket state
+  liveState: LiveConnectionState;
+  liveInfo: string;
+  liveUrl: string;
+
+  // Modals & Drag-Drop state
+  showOpenSourceModal: boolean;
+  isDragOver: boolean;
+  openingLocal: boolean;
+  localOpenError: string | null;
+
+  // Actions
+  syncFromActiveBuffer: (
+    origin: DataSourceOrigin,
+    label: string,
+    extraTopics?: TopicChannelInfo[],
+    extraDiagnostics?: DiagnosticLogEntry[],
+  ) => void;
+  setSelectedTopicName: (topic: string) => void;
+  addCustomExpression: (expr: string) => void;
+  removeCustomExpression: (expr: string) => void;
+  setShowPointCloud: (show: boolean) => void;
+  setPointCloudColorMode: (mode: PointCloudColorMode) => void;
+  setShowTfTree: (show: boolean) => void;
+  setShowOpenSourceModal: (show: boolean) => void;
+  setIsDragOver: (over: boolean) => void;
+
+  openLocalFiles: (files: FileList | File[]) => Promise<void>;
+  openSampleMcapRecording: () => Promise<void>;
+  connectFoxgloveWs: (url: string) => void;
+  startSimulatedLive: () => void;
+  disconnectLive: () => void;
+}
+
+let liveClient: FoxgloveLiveClient | null = null;
+const liveSubscribers = new Set<(joints: Float32Array, timestampSec: number) => void>();
+
+export function subscribeLiveJointPose(
+  fn: (joints: Float32Array, timestampSec: number) => void,
+): () => void {
+  liveSubscribers.add(fn);
+  return () => liveSubscribers.delete(fn);
+}
+
+function getOrCreateLiveClient(): FoxgloveLiveClient {
+  if (!liveClient) {
+    liveClient = new FoxgloveLiveClient({
+      onStateChange: (state, info) => {
+        useStudioStore.setState({
+          liveState: state,
+          liveInfo: info ?? '',
+          ...(state === 'connected' || state === 'simulated'
+            ? {
+                dataSourceOrigin: 'live_websocket',
+                sourceLabel: info || 'Foxglove WebSocket 实时流',
+              }
+            : {}),
+        });
+      },
+      onTopics: (topics) => {
+        useStudioStore.setState({ topics });
+      },
+      onFrame: (frame) => {
+        for (const fn of liveSubscribers) {
+          fn(frame.joints, frame.timestampSec);
+        }
+      },
+      onDiagnostic: (entry) => {
+        useStudioStore.setState((s) => ({
+          diagnostics: [...s.diagnostics.slice(-199), entry],
+        }));
+      },
+    });
+  }
+  return liveClient;
+}
+
+/**
+ * Generates a real binary `.mcap` recording in memory using Foxglove's official `McapWriter`
+ * so users can immediately test native MCAP binary decoding without hunting for a sample file.
+ */
+async function buildRealSampleMcapArrayBuffer(): Promise<ArrayBuffer> {
+  const chunks: Uint8Array[] = [];
+  let totalLen = 0;
+
+  const writer = new McapWriter({
+    writable: {
+      position: () => BigInt(totalLen),
+      write: async (slice: Uint8Array) => {
+        const copy = new Uint8Array(slice.byteLength);
+        copy.set(slice);
+        chunks.push(copy);
+        totalLen += copy.byteLength;
+      },
+    },
+    useStatistics: true,
+    useSummaryOffsets: true,
+  });
+
+  await writer.start({ profile: 'ros2', library: 'EpiScope-McapWriter-2.0' });
+  const enc = new TextEncoder();
+
+  const jointSchemaId = await writer.registerSchema({
+    name: 'sensor_msgs/msg/JointState',
+    encoding: 'jsonschema',
+    data: enc.encode(JSON.stringify({ type: 'object' })),
+  });
+  const logSchemaId = await writer.registerSchema({
+    name: 'rcl_interfaces/msg/Log',
+    encoding: 'jsonschema',
+    data: enc.encode(JSON.stringify({ type: 'object' })),
+  });
+
+  const obsCh = await writer.registerChannel({
+    schemaId: jointSchemaId,
+    topic: '/observation/state',
+    messageEncoding: 'json',
+    metadata: new Map(),
+  });
+  const actCh = await writer.registerChannel({
+    schemaId: jointSchemaId,
+    topic: '/action',
+    messageEncoding: 'json',
+    metadata: new Map(),
+  });
+  const logCh = await writer.registerChannel({
+    schemaId: logSchemaId,
+    topic: '/rosout',
+    messageEncoding: 'json',
+    metadata: new Map(),
+  });
+
+  const jointNames = [
+    'panda_joint1',
+    'panda_joint2',
+    'panda_joint3',
+    'panda_joint4',
+    'panda_joint5',
+    'panda_joint6',
+    'panda_joint7',
+    'panda_finger_joint1',
+  ];
+  const basePose = [0.0, -0.45, 0.0, -2.15, 0.0, 1.72, 0.78, 0.036];
+  const baseNs = BigInt(1700000000) * BigInt(1_000_000_000);
+
+  const fps = 30;
+  const totalFrames = 360; // 12s
+  for (let i = 0; i < totalFrames; i++) {
+    if (i === 120 || i === 121) continue; // Inject 1 real frame drop at 4.0s
+    const t = i / fps;
+    const ns = baseNs + BigInt(Math.round(t * 1e9));
+
+    const obsPos = basePose.map((b, j) => {
+      if (j === 7) return t > 4 && t < 8 ? 0.008 : 0.036;
+      let v = b + 0.45 * Math.sin((1.1 + j * 0.25) * t);
+      if (j === 2 && Math.abs(t - 7.5) < 0.05) v += t >= 7.5 ? 0.26 : -0.26;
+      if (j === 4 && t >= 9.0 && t <= 10.4) v -= 0.36;
+      return Number(v.toFixed(4));
+    });
+    const actPos = basePose.map((b, j) => {
+      if (j === 7) return t > 3.95 && t < 7.95 ? 0.008 : 0.036;
+      return Number((b + 0.45 * Math.sin((1.1 + j * 0.25) * (t + 0.03))).toFixed(4));
+    });
+
+    await writer.addMessage({
+      channelId: obsCh,
+      sequence: i,
+      logTime: ns,
+      publishTime: ns,
+      data: enc.encode(JSON.stringify({ name: jointNames, position: obsPos })),
+    });
+    await writer.addMessage({
+      channelId: actCh,
+      sequence: i,
+      logTime: ns,
+      publishTime: ns,
+      data: enc.encode(JSON.stringify({ name: jointNames, position: actPos })),
+    });
+
+    if (i === 0 || i === 225 || i === 275) {
+      const msg =
+        i === 0
+          ? 'MCAP 录包采集启动：franka_panda_driver 初始化完成'
+          : i === 225
+            ? '警告：panda_joint3 伺服扭矩尖峰，角速度超过阈值'
+            : '告警：panda_joint5 跟踪误差持续偏高，建议复核控制器增益';
+      const level = i === 0 ? 'INFO' : i === 225 ? 'ERROR' : 'WARN';
+      await writer.addMessage({
+        channelId: logCh,
+        sequence: i,
+        logTime: ns,
+        publishTime: ns,
+        data: enc.encode(JSON.stringify({ level, name: '/franka_driver', msg })),
+      });
+    }
+  }
+
+  await writer.end();
+
+  const merged = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return merged.buffer;
+}
+
+export const useStudioStore = create<StudioStoreState>((set, get) => ({
+  dataSourceOrigin: 'offline_mock',
+  sourceLabel: '离线 SoA 模式',
+  topics: [],
+  diagnostics: [],
+  selectedTopicName: '/observation/state',
+
+  customExpressions: [],
+
+  showPointCloud: false,
+  pointCloudColorMode: 'height',
+  showTfTree: false,
+  localMeshUrls: {},
+
+  liveState: 'disconnected',
+  liveInfo: '',
+  liveUrl: 'ws://localhost:8765',
+
+  showOpenSourceModal: false,
+  isDragOver: false,
+  openingLocal: false,
+  localOpenError: null,
+
+  syncFromActiveBuffer: (origin, label, extraTopics, extraDiagnostics) => {
+    const buf = masterClock.getBuffer();
+    if (!buf) return;
+    const epMeta = useEpisodeStore.getState().activeMeta;
+    const topics = buildDefaultTopicsForBuffer(buf, epMeta?.videoUrls ?? {}, extraTopics);
+    const diagnostics = buildDiagnosticsFromBuffer(buf, extraDiagnostics);
+    set({
+      dataSourceOrigin: origin,
+      sourceLabel: label,
+      topics,
+      diagnostics,
+      selectedTopicName: topics[0]?.name ?? '/observation/state',
+    });
+  },
+
+  setSelectedTopicName: (topic) => set({ selectedTopicName: topic }),
+
+  addCustomExpression: (expr) => {
+    const clean = expr.trim();
+    if (!clean) return;
+    set((s) => ({
+      customExpressions: s.customExpressions.includes(clean)
+        ? s.customExpressions
+        : [...s.customExpressions, clean],
+    }));
+  },
+
+  removeCustomExpression: (expr) =>
+    set((s) => ({
+      customExpressions: s.customExpressions.filter((e) => e !== expr),
+    })),
+
+  setShowPointCloud: (showPointCloud) => set({ showPointCloud }),
+  setPointCloudColorMode: (pointCloudColorMode) => set({ pointCloudColorMode }),
+  setShowTfTree: (showTfTree) => set({ showTfTree }),
+  setShowOpenSourceModal: (showOpenSourceModal) =>
+    set({ showOpenSourceModal, localOpenError: null }),
+  setIsDragOver: (isDragOver) => set({ isDragOver }),
+
+  openLocalFiles: async (fileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    get().disconnectLive();
+    set({ openingLocal: true, localOpenError: null });
+
+    try {
+      const mcapFile = files.find((f) => f.name.toLowerCase().endsWith('.mcap'));
+      const parquetFile = files.find((f) => f.name.toLowerCase().endsWith('.parquet'));
+      const urdfFile = files.find((f) => f.name.toLowerCase().endsWith('.urdf'));
+      const stlFiles = files.filter((f) => f.name.toLowerCase().endsWith('.stl'));
+      const videoFiles = files.filter((f) => /\.(mp4|webm)$/i.test(f.name));
+
+      // Register local STL blob URLs if provided
+      const nextMeshes = { ...get().localMeshUrls };
+      for (const stl of stlFiles) {
+        nextMeshes[stl.name] = URL.createObjectURL(stl);
+      }
+
+      const localVideoUrls: Record<string, string> = {};
+      videoFiles.forEach((vf, idx) => {
+        const key = idx === 0 ? 'top' : idx === 1 ? 'wrist' : `cam_${idx + 1}`;
+        localVideoUrls[key] = URL.createObjectURL(vf);
+      });
+
+      const localUrdfUrl = urdfFile ? URL.createObjectURL(urdfFile) : null;
+      const worker = getEpisodeWorker();
+
+      if (mcapFile) {
+        const ab = await mcapFile.arrayBuffer();
+        const result = await worker.parseLocalMcapBuffer(mcapFile.name, Comlink.transfer(ab, [ab]));
+        if (localUrdfUrl) result.payload.urdfUrl = localUrdfUrl;
+        const buffer = new TimelineBuffer(result.payload);
+        masterClock.loadBuffer(buffer, 0);
+
+        useEpisodeStore.setState((s) => ({
+          activeEpisodeId: result.payload.episodeId,
+          activeMeta: {
+            episodeId: result.payload.episodeId,
+            episodeCode: result.payload.episodeCode,
+            datasetName: result.payload.datasetName,
+            robotType: result.payload.robotType,
+            taskName: result.payload.taskName,
+            urdfUrl: result.payload.urdfUrl,
+            fps: result.payload.fps,
+            numFrames: result.payload.numFrames,
+            numJoints: result.payload.numJoints,
+            durationSec: result.payload.durationSec,
+            qaStatus: 'pending',
+            jointNames: result.payload.jointNames,
+            anomalies: result.payload.anomalies,
+            precheckSummary: result.payload.precheckSummary,
+            videoUrls: localVideoUrls,
+            sourceMode: 'offline_mock',
+          },
+          auditLogs: [],
+          bufferVersion: s.bufferVersion + 1,
+        }));
+
+        set({ localMeshUrls: nextMeshes, openingLocal: false, showOpenSourceModal: false });
+        get().syncFromActiveBuffer('local_mcap', `本地 MCAP · ${mcapFile.name}`, result.topics, result.diagnostics);
+        return;
+      }
+
+      if (parquetFile) {
+        const ab = await parquetFile.arrayBuffer();
+        const payload = await worker.parseLocalParquetBuffer(
+          parquetFile.name,
+          Comlink.transfer(ab, [ab]),
+        );
+        if (localUrdfUrl) payload.urdfUrl = localUrdfUrl;
+        const buffer = new TimelineBuffer(payload);
+        masterClock.loadBuffer(buffer, 0);
+
+        useEpisodeStore.setState((s) => ({
+          activeEpisodeId: payload.episodeId,
+          activeMeta: {
+            episodeId: payload.episodeId,
+            episodeCode: payload.episodeCode,
+            datasetName: payload.datasetName,
+            robotType: payload.robotType,
+            taskName: payload.taskName,
+            urdfUrl: payload.urdfUrl,
+            fps: payload.fps,
+            numFrames: payload.numFrames,
+            numJoints: payload.numJoints,
+            durationSec: payload.durationSec,
+            qaStatus: 'pending',
+            jointNames: payload.jointNames,
+            anomalies: payload.anomalies,
+            precheckSummary: payload.precheckSummary,
+            videoUrls: localVideoUrls,
+            sourceMode: 'offline_mock',
+          },
+          auditLogs: [],
+          bufferVersion: s.bufferVersion + 1,
+        }));
+
+        set({ localMeshUrls: nextMeshes, openingLocal: false, showOpenSourceModal: false });
+        get().syncFromActiveBuffer('local_parquet', `本地 Parquet · ${parquetFile.name}`);
+        return;
+      }
+
+      // If user dropped only URDF/STL/MP4, hot-swap onto the currently active episode
+      if (localUrdfUrl || Object.keys(localVideoUrls).length > 0 || stlFiles.length > 0) {
+        const buf = masterClock.getBuffer();
+        if (buf && localUrdfUrl) {
+          buf.payload.urdfUrl = localUrdfUrl;
+        }
+        useEpisodeStore.setState((s) => ({
+          activeMeta: s.activeMeta
+            ? {
+                ...s.activeMeta,
+                urdfUrl: localUrdfUrl ?? s.activeMeta.urdfUrl,
+                videoUrls:
+                  Object.keys(localVideoUrls).length > 0
+                    ? { ...s.activeMeta.videoUrls, ...localVideoUrls }
+                    : s.activeMeta.videoUrls,
+              }
+            : null,
+          bufferVersion: s.bufferVersion + 1,
+        }));
+        set({ localMeshUrls: nextMeshes, openingLocal: false, showOpenSourceModal: false });
+        return;
+      }
+
+      set({
+        openingLocal: false,
+        localOpenError: '不支持的文件类型，请拖入 .mcap、.parquet、.urdf、.stl 或 .mp4 文件',
+      });
+    } catch (err) {
+      set({
+        openingLocal: false,
+        localOpenError: err instanceof Error ? err.message : '本地文件解析失败',
+      });
+    }
+  },
+
+  openSampleMcapRecording: async () => {
+    set({ openingLocal: true, localOpenError: null });
+    try {
+      const mcapBuffer = await buildRealSampleMcapArrayBuffer();
+      const file = new File([mcapBuffer], 'franka_teleop_sample.mcap', {
+        type: 'application/octet-stream',
+      });
+      await get().openLocalFiles([file]);
+    } catch (err) {
+      set({
+        openingLocal: false,
+        localOpenError: err instanceof Error ? err.message : 'MCAP 示例生成失败',
+      });
+    }
+  },
+
+  connectFoxgloveWs: (url) => {
+    masterClock.pause();
+    set({ liveUrl: url, showOpenSourceModal: false });
+    getOrCreateLiveClient().connect(url);
+  },
+
+  startSimulatedLive: () => {
+    masterClock.pause();
+    set({ showOpenSourceModal: false });
+    getOrCreateLiveClient().startSimulatedLive();
+  },
+
+  disconnectLive: () => {
+    liveClient?.disconnect();
+    set({ liveState: 'disconnected', liveInfo: '' });
+  },
+}));

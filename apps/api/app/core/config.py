@@ -31,10 +31,13 @@ class Settings(BaseSettings):
     minio_bucket: str = "episcope-data"
     minio_region: str = "us-east-1"
 
-    # Auth / JWT
+    # Auth / JWT & Enterprise Ed25519 License Keys
     jwt_secret_key: str = "episcope-dev-secret-change-in-production-32chars"
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 720
+    stripe_webhook_secret: str = "whsec_episcope_dev_secret"
+    license_ed25519_private_key_b64: str = ""
+    license_ed25519_public_key_b64: str = ""
 
     # CORS
     cors_origins: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"

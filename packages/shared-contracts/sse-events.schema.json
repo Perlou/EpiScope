@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EpiCopilot SSE Event Protocol",
+  "events": {
+    "trace_start": {
+      "required": ["trace_id"],
+      "properties": {
+        "trace_id": { "type": "string" },
+        "episode_id": { "type": ["string", "null"] }
+      }
+    },
+    "tool_call_start": {
+      "required": ["call_id", "name", "args"],
+      "properties": {
+        "call_id": { "type": "string" },
+        "name": { "type": "string", "enum": ["query_episodes", "analyze_episode_qa", "seek_viewport"] },
+        "args": { "type": "object" }
+      }
+    },
+    "tool_call_end": {
+      "required": ["call_id", "name", "ok", "latency_ms", "summary"],
+      "properties": {
+        "call_id": { "type": "string" },
+        "name": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "latency_ms": { "type": "integer" },
+        "summary": { "type": "string" },
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "client_action": {
+      "required": ["trace_id", "action", "payload"],
+      "properties": {
+        "trace_id": { "type": "string" },
+        "action": { "type": "string", "const": "seek_viewport" },
+        "payload": {
+          "type": "object",
+          "required": ["timestamp"],
+          "properties": {
+            "episode_id": { "type": ["string", "null"] },
+            "timestamp": { "type": "number" },
+            "highlight_joint": { "type": ["string", "null"] },
+            "pause": { "type": "boolean" },
+            "zoom_window_sec": { "type": "number" },
+            "reason": { "type": "string" }
+          }
+        }
+      }
+    },
+    "token": {
+      "required": ["delta"],
+      "properties": { "delta": { "type": "string" } }
+    },
+    "done": {
+      "required": ["trace_id", "status", "total_latency_ms", "total_tokens"],
+      "properties": {
+        "trace_id": { "type": "string" },
+        "status": { "type": "string", "enum": ["success", "fallback", "timeout", "error"] },
+        "total_latency_ms": { "type": "integer" },
+        "total_tokens": { "type": "integer" },
+        "provider": { "type": "string" },
+        "model_name": { "type": "string" }
+      }
+    },
+    "error": {
+      "required": ["trace_id", "message"],
+      "properties": {
+        "trace_id": { "type": "string" },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

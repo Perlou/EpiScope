@@ -22,6 +22,9 @@ class Episode(Base, TimestampMixin):
     )
 
     id: Mapped[str] = uuid_pk()
+    org_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     episode_code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     dataset_name: Mapped[str] = mapped_column(String(128), nullable=False)
     robot_type: Mapped[str] = mapped_column(String(64), nullable=False)

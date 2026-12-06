@@ -2,6 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==================== THEME TOKENS (DARK DEFAULT — HIGH-CONTRAST WCAG AA+) ==================== */
+:root,
+html.dark {
+  color-scheme: dark;
+  --surface-950: 10 11 15;       /* #0a0b0f */
+  --surface-900: 17 19 25;       /* #111319 */
+  --surface-850: 22 25 34;       /* #161922 */
+  --surface-800: 29 33 44;       /* #1d212c */
+  --surface-700: 46 52 68;       /* #2e3444 */
+  --surface-600: 68 77 98;       /* #444d62 */
+
+  /* Raised neutral ink contrast so gray labels are crisp and effortlessly legible in Dark Mode */
+  --ink-100: 248 250 252;        /* #f8fafc */
+  --ink-200: 235 240 248;        /* #ebf0f8 */
+  --ink-300: 215 224 238;        /* #d7e0ee */
+  --ink-400: 186 198 218;        /* #bac6da (contrast ~10.2:1 on #111319) */
+  --ink-500: 158 172 196;        /* #9eacc4 (contrast ~7.6:1 on #111319) */
+  --ink-600: 136 150 174;        /* #8896ae (contrast ~5.9:1 on #111319) */
+
+  --scrollbar-thumb: #363e52;
+  --scrollbar-thumb-hover: #525e7a;
+}
+
+/* ==================== LIGHT MODE TOKENS (FOXGLOVE / LINEAR CLEAN STUDIO) ==================== */
+html.light {
+  color-scheme: light;
+  --surface-950: 243 245 249;    /* #f3f5f9 */
+  --surface-900: 255 255 255;    /* #ffffff */
+  --surface-850: 248 250 252;    /* #f8fafc */
+  --surface-800: 238 242 248;    /* #eef2f8 */
+  --surface-700: 209 217 230;    /* #d1d9e6 */
+  --surface-600: 175 186 205;    /* #afbacd */
+
+  /* Crisp deep slate ink on light canvas */
+  --ink-100: 15 23 42;           /* #0f172a */
+  --ink-200: 30 41 59;           /* #1e293b */
+  --ink-300: 51 65 85;           /* #334155 */
+  --ink-400: 71 85 105;          /* #475569 */
+  --ink-500: 90 105 128;         /* #5a6980 */
+  --ink-600: 100 116 139;        /* #64748b */
+
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
+}
+
 html,
 body,
 #root {
@@ -9,8 +54,10 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #0a0b0e;
-  color: #e4e6ec;
+  background-color: rgb(var(--surface-950));
+  color: rgb(var(--ink-100));
+  font-size: 14px;
+  line-height: 1.5;
   font-family:
     'Inter',
     -apple-system,
@@ -20,39 +67,151 @@ body,
     'Microsoft YaHei',
     sans-serif;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Foxglove + Rerun precision dark chrome for Dockview */
+/* ==================== GLOBAL READABLE TYPOGRAPHY SCALE LIFT ==================== */
+/* Elevates micro engineering text sizes so Chinese & Latin copy is clear and strain-free */
+.text-\[9px\],
+.text-\[9\.5px\],
+.text-\[10px\] {
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+}
+
+.text-\[10\.5px\] {
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+}
+
+.text-\[11px\] {
+  font-size: 12.5px !important;
+  line-height: 1.48 !important;
+}
+
+.text-\[11\.5px\] {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+.text-xs {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+.text-sm {
+  font-size: 14.5px !important;
+  line-height: 1.55 !important;
+}
+
+/* ==================== LIGHT MODE ACCENT TEXT CONTRAST REMAP ==================== */
+/* Ensures pastel dark-mode badge text turns rich and legible on white/light surfaces */
+html.light .text-violet-200,
+html.light .text-violet-300 {
+  color: #6d28d9 !important;
+}
+html.light .text-violet-400 {
+  color: #7c3aed !important;
+}
+html.light .text-sky-200,
+html.light .text-sky-300 {
+  color: #0369a1 !important;
+}
+html.light .text-sky-400 {
+  color: #0284c7 !important;
+}
+html.light .text-cyan-200,
+html.light .text-cyan-300,
+html.light .text-cyan-400 {
+  color: #0e7490 !important;
+}
+html.light .text-emerald-200,
+html.light .text-emerald-300 {
+  color: #047857 !important;
+}
+html.light .text-emerald-400 {
+  color: #059669 !important;
+}
+html.light .text-amber-200,
+html.light .text-amber-300 {
+  color: #b45309 !important;
+}
+html.light .text-amber-400 {
+  color: #d97706 !important;
+}
+html.light .text-rose-200,
+html.light .text-rose-300 {
+  color: #be123c !important;
+}
+html.light .text-rose-400 {
+  color: #e11d48 !important;
+}
+html.light .text-fuchsia-200,
+html.light .text-fuchsia-300 {
+  color: #a21caf !important;
+}
+html.light .text-fuchsia-400 {
+  color: #c026d3 !important;
+}
+html.light .bg-black\/75,
+html.light .bg-black\/70 {
+  background-color: rgba(15, 23, 42, 0.42) !important;
+}
+
+/* ==================== DOCKVIEW PRECISION CHROME (DARK & LIGHT) ==================== */
 .dockview-theme-abyss {
-  --dv-paneview-header-border-color: #242934;
-  --dv-tabs-and-actions-container-background-color: #101217;
-  --dv-activegroup-visiblepanel-tab-background-color: #161922;
-  --dv-activegroup-hiddenpanel-tab-background-color: #101217;
-  --dv-inactivegroup-visiblepanel-tab-background-color: #13161d;
-  --dv-inactivegroup-hiddenpanel-tab-background-color: #101217;
-  --dv-activegroup-visiblepanel-tab-color: #f4f5f8;
-  --dv-activegroup-hiddenpanel-tab-color: #8b92a5;
-  --dv-inactivegroup-visiblepanel-tab-color: #c8cdd8;
-  --dv-inactivegroup-hiddenpanel-tab-color: #6b7285;
-  --dv-tab-divider-color: #1d212b;
-  --dv-group-view-background-color: #0d0f13;
-  --dv-separator-border: #20242e;
-  --dv-tabs-and-actions-container-height: 29px;
-  --dv-tabs-and-actions-container-font-size: 11px;
-  --dv-tab-close-icon: #6b7285;
+  --dv-paneview-header-border-color: #2e3444;
+  --dv-tabs-and-actions-container-background-color: #111319;
+  --dv-activegroup-visiblepanel-tab-background-color: #1a1e29;
+  --dv-activegroup-hiddenpanel-tab-background-color: #111319;
+  --dv-inactivegroup-visiblepanel-tab-background-color: #161a24;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: #111319;
+  --dv-activegroup-visiblepanel-tab-color: #f8fafc;
+  --dv-activegroup-hiddenpanel-tab-color: #b4c0d3;
+  --dv-inactivegroup-visiblepanel-tab-color: #dce4f0;
+  --dv-inactivegroup-hiddenpanel-tab-color: #98a6bc;
+  --dv-tab-divider-color: #232836;
+  --dv-group-view-background-color: #0d0f14;
+  --dv-separator-border: #282e3d;
+  --dv-tabs-and-actions-container-height: 34px;
+  --dv-tabs-and-actions-container-font-size: 12.5px;
+  --dv-tab-close-icon: #98a6bc;
+}
+
+html.light .dockview-theme-abyss {
+  --dv-paneview-header-border-color: #d1d9e6;
+  --dv-tabs-and-actions-container-background-color: #eef2f8;
+  --dv-activegroup-visiblepanel-tab-background-color: #ffffff;
+  --dv-activegroup-hiddenpanel-tab-background-color: #eef2f8;
+  --dv-inactivegroup-visiblepanel-tab-background-color: #f8fafc;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: #eef2f8;
+  --dv-activegroup-visiblepanel-tab-color: #0f172a;
+  --dv-activegroup-hiddenpanel-tab-color: #475569;
+  --dv-inactivegroup-visiblepanel-tab-color: #1e293b;
+  --dv-inactivegroup-hiddenpanel-tab-color: #64748b;
+  --dv-tab-divider-color: #d8dee9;
+  --dv-group-view-background-color: #ffffff;
+  --dv-separator-border: #cbd5e1;
+  --dv-tabs-and-actions-container-height: 34px;
+  --dv-tabs-and-actions-container-font-size: 12.5px;
+  --dv-tab-close-icon: #64748b;
 }
 
 .dockview-theme-abyss .dv-tab.dv-active-tab {
   box-shadow: inset 0 2px 0 0 #8b5cf6;
-  font-weight: 500;
+  font-weight: 600;
+}
+
+html.light .dockview-theme-abyss .dv-tab.dv-active-tab {
+  box-shadow: inset 0 2.5px 0 0 #7c3aed;
 }
 
 .dockview-theme-abyss .dv-tabs-and-actions-container {
-  border-bottom: 1px solid #20242e;
+  border-bottom: 1px solid var(--dv-separator-border);
 }
 
 .dockview-theme-abyss .dv-sash {
@@ -64,20 +223,20 @@ body,
   background-color: rgba(139, 92, 246, 0.55);
 }
 
-/* uPlot Rerun/Foxglove precision dark overrides */
+/* ==================== uPlot PRECISION TELEMETRY OVERRIDES ==================== */
 .uplot {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace !important;
-  color: #a9b1c3;
+  color: rgb(var(--ink-300));
 }
 
 .u-legend {
-  font-size: 10.5px !important;
-  padding: 3px 6px 0 !important;
+  font-size: 12px !important;
+  padding: 4px 8px 0 !important;
   text-align: left !important;
-  line-height: 1.35 !important;
+  line-height: 1.4 !important;
   display: flex !important;
   flex-wrap: wrap !important;
-  gap: 2px 10px !important;
+  gap: 3px 12px !important;
 }
 
 .u-legend .u-series > * {
@@ -85,23 +244,23 @@ body,
 }
 
 .u-legend .u-marker {
-  width: 8px !important;
-  height: 8px !important;
+  width: 9px !important;
+  height: 9px !important;
   border-radius: 2px !important;
 }
 
 /* Precision thin scrollbars */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #272c38;
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3d4558;
+  background: var(--scrollbar-thumb-hover);
 }

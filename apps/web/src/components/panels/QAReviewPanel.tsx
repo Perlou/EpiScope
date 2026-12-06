@@ -2,10 +2,12 @@ import { useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
+  Flag,
   History,
   Lock,
   Plus,
   RotateCcw,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { masterClock } from '@/core/MasterClock';
@@ -45,18 +47,28 @@ const CATEGORY_OPTIONS: Array<{ value: AnomalyCategory; label: string }> = [
   { value: 'other', label: '其他问题' },
 ];
 
+const EVENT_PRESETS = [
+  { label: '接近目标 (reach)', color: '#38bdf8' },
+  { label: '抓取方块 (grasp)', color: '#a78bfa' },
+  { label: '放置归位 (place)', color: '#34d399' },
+  { label: '失败片段 (failure)', color: '#f43f5e' },
+];
+
 export function QAReviewPanel() {
   const mode = useAuthStore((s) => s.mode);
   const user = useAuthStore((s) => s.user);
   const setShowLoginModal = useAuthStore((s) => s.setShowLoginModal);
 
   const activeMeta = useEpisodeStore((s) => s.activeMeta);
+  const timelineEvents = useEpisodeStore((s) => s.timelineEvents);
   const auditLogs = useEpisodeStore((s) => s.auditLogs);
   const qaActionLoading = useEpisodeStore((s) => s.qaActionLoading);
   const error = useEpisodeStore((s) => s.error);
   const transitionActiveStatus = useEpisodeStore((s) => s.transitionActiveStatus);
   const createHumanAnnotation = useEpisodeStore((s) => s.createHumanAnnotation);
   const toggleAnnotationResolved = useEpisodeStore((s) => s.toggleAnnotationResolved);
+  const createTimelineEvent = useEpisodeStore((s) => s.createTimelineEvent);
+  const deleteTimelineEvent = useEpisodeStore((s) => s.deleteTimelineEvent);
 
   const [reason, setReason] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -351,6 +363,78 @@ export function QAReviewPanel() {
                 >
                   {ann.isResolved ? '已处理' : '待处理'}
                 </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 2.5. Timeline Events / Subtask Slicing (Foxglove Events) */}
+      <div className="p-2.5 space-y-2">
+        <div className="text-[11px] font-medium text-zinc-300 flex items-center justify-between">
+          <span className="flex items-center gap-1.5">
+            <Flag className="w-3.5 h-3.5 text-sky-400" />
+            子任务事件切片（Events · {timelineEvents.length}）
+          </span>
+          <span className="text-[10px] text-zinc-500">以当前帧起切 2.5s</span>
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {EVENT_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              disabled={mode !== 'api'}
+              onClick={() => {
+                const start = Number(masterClock.getCurrentTime().toFixed(2));
+                const end = Math.min(Number((start + 2.5).toFixed(2)), activeMeta.durationSec);
+                void createTimelineEvent({
+                  label: preset.label,
+                  startTimeSec: start,
+                  endTimeSec: end,
+                  color: preset.color,
+                  note: `人工切片 ${start.toFixed(2)}s – ${end.toFixed(2)}s`,
+                });
+              }}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-850 hover:bg-surface-800 border border-surface-700 text-[10px] text-zinc-300 disabled:opacity-40"
+            >
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: preset.color }} />
+              <span>+ {preset.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {timelineEvents.length > 0 && (
+          <div className="space-y-1 max-h-28 overflow-y-auto">
+            {timelineEvents.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-850 border border-surface-700/70 text-[10.5px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    masterClock.pause();
+                    masterClock.seek(ev.start_time_sec);
+                  }}
+                  className="flex items-center gap-1.5 truncate text-left text-zinc-200 hover:text-sky-300"
+                >
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ev.color }} />
+                  <span className="font-mono text-sky-300 shrink-0">
+                    {ev.start_time_sec.toFixed(1)}–{ev.end_time_sec.toFixed(1)}s
+                  </span>
+                  <span className="truncate">{ev.label}</span>
+                </button>
+                {canReview && (
+                  <button
+                    type="button"
+                    onClick={() => void deleteTimelineEvent(ev.id)}
+                    className="text-zinc-500 hover:text-rose-400 p-0.5 shrink-0"
+                    title="删除事件切片"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             ))}
           </div>

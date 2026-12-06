@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, RotateCcw, Sparkles } from 'lucide-react';
+import { Boxes, Eye, EyeOff, GitFork, Radio, RotateCcw, Sparkles } from 'lucide-react';
 import { masterClock, type HighlightEvent } from '@/core/MasterClock';
+import type { PointCloudColorMode } from '@/core/PointCloudLayer';
 import { SceneEngine, type CameraPreset } from '@/core/SceneEngine';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
+import { subscribeLiveJointPose, useStudioStore } from '@/store/useStudioStore';
 
 const PRESETS: Array<{ id: CameraPreset; label: string }> = [
   { id: 'isometric', label: '等轴' },
   { id: 'front', label: '正视' },
   { id: 'side', label: '侧视' },
   { id: 'top', label: '俯视' },
+];
+
+const PC_MODES: Array<{ id: PointCloudColorMode; label: string }> = [
+  { id: 'height', label: '高度' },
+  { id: 'distance', label: '距离' },
+  { id: 'rgb', label: 'RGB' },
 ];
 
 export function Viewport3DPanel() {
@@ -21,12 +29,23 @@ export function Viewport3DPanel() {
   const setShowEefTrail = useEpisodeStore((s) => s.setShowEefTrail);
   const setSceneMetrics = usePerfStore((s) => s.setSceneMetrics);
 
+  const showPointCloud = useStudioStore((s) => s.showPointCloud);
+  const setShowPointCloud = useStudioStore((s) => s.setShowPointCloud);
+  const pointCloudColorMode = useStudioStore((s) => s.pointCloudColorMode);
+  const setPointCloudColorMode = useStudioStore((s) => s.setPointCloudColorMode);
+  const showTfTree = useStudioStore((s) => s.showTfTree);
+  const setShowTfTree = useStudioStore((s) => s.setShowTfTree);
+  const localMeshUrls = useStudioStore((s) => s.localMeshUrls);
+  const liveState = useStudioStore((s) => s.liveState);
+  const liveInfo = useStudioStore((s) => s.liveInfo);
+
   const [highlight, setHighlight] = useState<HighlightEvent>({
     jointName: null,
     reason: null,
     timestampSec: null,
   });
   const [urdfStatus, setUrdfStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [robotOverride, setRobotOverride] = useState<'' | 'panda' | 'aloha'>('');
 
   useEffect(() => {
     const el = containerRef.current;
@@ -38,7 +57,11 @@ export function Viewport3DPanel() {
     engineRef.current = engine;
 
     const unsubTick = masterClock.subscribeTick((sample) => {
-      engine.rig.applyJointAngles(sample.obsJoints);
+      engine.applyPoseAndSyncTf(sample.obsJoints);
+    });
+
+    const unsubLive = subscribeLiveJointPose((joints) => {
+      engine.applyPoseAndSyncTf(joints);
     });
 
     const unsubHighlight = masterClock.subscribeHighlight((ev) => {
@@ -48,6 +71,7 @@ export function Viewport3DPanel() {
 
     return () => {
       unsubTick();
+      unsubLive();
       unsubHighlight();
       engine.dispose();
       engineRef.current = null;
@@ -62,11 +86,20 @@ export function Viewport3DPanel() {
     let cancelled = false;
     setUrdfStatus('loading');
 
+    const urdfOverrideUrl =
+      robotOverride === 'panda'
+        ? '/robots/panda/panda_primitive.urdf'
+        : robotOverride === 'aloha'
+          ? '/robots/aloha/aloha_bimanual.urdf'
+          : undefined;
+
     engine
-      .loadEpisodeRobot(buffer)
+      .loadEpisodeRobot(buffer, localMeshUrls, urdfOverrideUrl)
       .then(() => {
         if (cancelled) return;
         engine.rig.setTrailVisible(useEpisodeStore.getState().showEefTrail);
+        engine.tfTree.setVisible(useStudioStore.getState().showTfTree);
+        engine.pointCloud.setVisible(useStudioStore.getState().showPointCloud);
         masterClock.seek(masterClock.getCurrentTime());
         setUrdfStatus('ready');
       })
@@ -77,46 +110,125 @@ export function Viewport3DPanel() {
     return () => {
       cancelled = true;
     };
-  }, [bufferVersion]);
+  }, [bufferVersion, localMeshUrls, robotOverride]);
 
   useEffect(() => {
     engineRef.current?.rig.setTrailVisible(showEefTrail);
   }, [showEefTrail]);
+
+  useEffect(() => {
+    engineRef.current?.pointCloud.setVisible(showPointCloud);
+  }, [showPointCloud]);
+
+  useEffect(() => {
+    engineRef.current?.pointCloud.setColorMode(pointCloudColorMode);
+  }, [pointCloudColorMode]);
+
+  useEffect(() => {
+    engineRef.current?.tfTree.setVisible(showTfTree);
+  }, [showTfTree]);
 
   return (
     <div className="relative h-full w-full bg-[#0b0d12] overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top-left floating Foxglove/Rerun precision HUD pill */}
-      <div className="absolute top-2.5 left-2.5 flex items-center gap-1 bg-surface-900/85 backdrop-blur-md border border-surface-700 rounded px-2 py-1 text-[11px] shadow-lg shadow-black/40">
-        <span className="font-mono text-[10px] text-violet-300 pr-2 border-r border-surface-700">
-          Z-up → Y-up (-π/2)
-        </span>
-        <div className="flex items-center gap-0.5 pl-0.5">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => engineRef.current?.setCameraPreset(p.id)}
-              className="px-1.5 py-0.5 rounded text-zinc-300 hover:bg-surface-700 hover:text-white transition-colors"
-            >
-              {p.label}
-            </button>
-          ))}
+      <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-surface-900/85 backdrop-blur-md border border-surface-700 rounded px-2 py-1 text-[11px] shadow-lg shadow-black/40">
+          <span className="font-mono text-[10px] text-violet-300 pr-2 border-r border-surface-700">
+            Z-up → Y-up
+          </span>
+          <select
+            value={robotOverride}
+            onChange={(e) => setRobotOverride(e.target.value as '' | 'panda' | 'aloha')}
+            title="切换内置 3D 机器人运动学 URDF 模型"
+            className="bg-surface-850 border border-surface-700 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-200 focus:outline-none focus:border-violet-500"
+          >
+            <option value="">默认 URDF</option>
+            <option value="panda">Franka Panda 7-DOF</option>
+            <option value="aloha">ALOHA 双臂协同台</option>
+          </select>
+          <div className="flex items-center gap-0.5 pl-0.5 pr-1 border-r border-surface-700">
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => engineRef.current?.setCameraPreset(p.id)}
+                className="px-1.5 py-0.5 rounded text-zinc-300 hover:bg-surface-700 hover:text-white transition-colors"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowEefTrail(!showEefTrail)}
+            title="显示/隐藏末端执行器 3D 轨迹"
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+              showEefTrail
+                ? 'bg-violet-500/15 text-violet-200 border-violet-500/40'
+                : 'bg-surface-850 text-zinc-400 border-surface-700 hover:text-zinc-200'
+            }`}
+          >
+            {showEefTrail ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+            <span>轨迹</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTfTree(!showTfTree)}
+            title="显示/隐藏 ROS TF 坐标系树与连杆骨骼"
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+              showTfTree
+                ? 'bg-amber-500/15 text-amber-200 border-amber-500/40'
+                : 'bg-surface-850 text-zinc-400 border-surface-700 hover:text-zinc-200'
+            }`}
+          >
+            <GitFork className="w-3 h-3" />
+            <span>TF 树</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowPointCloud(!showPointCloud)}
+            title="显示/隐藏 PointCloud2 3D 深度点云图层"
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+              showPointCloud
+                ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40'
+                : 'bg-surface-850 text-zinc-400 border-surface-700 hover:text-zinc-200'
+            }`}
+          >
+            <Boxes className="w-3 h-3" />
+            <span>点云</span>
+          </button>
+
+          {showPointCloud && (
+            <div className="flex items-center bg-surface-950 rounded border border-surface-700 p-0.5 text-[10px]">
+              {PC_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPointCloudColorMode(m.id)}
+                  className={`px-1.5 py-0 rounded ${
+                    pointCloudColorMode === m.id
+                      ? 'bg-emerald-500/25 text-emerald-200'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowEefTrail(!showEefTrail)}
-          title="显示或隐藏机械臂末端 3D 运动轨迹"
-          className={`ml-1 flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
-            showEefTrail
-              ? 'bg-violet-500/15 text-violet-200 border-violet-500/40'
-              : 'bg-surface-850 text-zinc-400 border-surface-700 hover:text-zinc-200'
-          }`}
-        >
-          {showEefTrail ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-          <span>末端轨迹</span>
-        </button>
+
+        {(liveState === 'connected' || liveState === 'simulated') && (
+          <div className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded bg-emerald-500/15 backdrop-blur border border-emerald-500/45 text-[10.5px] font-mono text-emerald-200">
+            <Radio className="w-3 h-3 text-emerald-400 animate-pulse" />
+            <span>实时流：{liveInfo || 'LIVE'}</span>
+          </div>
+        )}
       </div>
 
       {/* Loading / Error overlay */}
@@ -129,7 +241,7 @@ export function Viewport3DPanel() {
       )}
       {urdfStatus === 'error' && (
         <div className="absolute top-12 left-2.5 px-2.5 py-1.5 rounded bg-rose-500/20 border border-rose-500/40 text-xs text-rose-200">
-          URDF 模型加载失败，请检查 /robots/panda/panda_primitive.urdf
+          URDF 模型加载失败，请检查文件格式或重新拖入
         </div>
       )}
 

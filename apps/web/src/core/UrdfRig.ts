@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import URDFLoader, { type URDFJoint, type URDFRobot } from 'urdf-loader';
 import type { TimelineBuffer } from './TimelineBuffer';
 
@@ -48,12 +49,49 @@ export class UrdfRig {
     this.trailGroup.add(this.eefMarker);
   }
 
-  public async loadUrdf(urdfUrl: string): Promise<void> {
+  public getRobot(): URDFRobot | null {
+    return this.robot;
+  }
+
+  public async loadUrdf(
+    urdfUrl: string,
+    localMeshUrls?: Record<string, string>,
+  ): Promise<void> {
     this.disposeRobot();
 
+    const stlLoader = new STLLoader();
     const loader = new URDFLoader();
     loader.loadMeshCb = (path, _manager, done) => {
-      // Fallback placeholder box if an external STL/DAE mesh fails to load
+      const basename = path.split('/').pop() ?? path;
+      const resolvedUrl = localMeshUrls?.[basename] ?? localMeshUrls?.[path] ?? path;
+      if (resolvedUrl.toLowerCase().endsWith('.stl') || localMeshUrls?.[basename]) {
+        stlLoader.load(
+          resolvedUrl,
+          (geometry) => {
+            geometry.computeVertexNormals();
+            const mesh = new THREE.Mesh(
+              geometry,
+              new THREE.MeshStandardMaterial({
+                color: 0xdbe3ee,
+                roughness: 0.45,
+                metalness: 0.25,
+              }),
+            );
+            done(mesh);
+          },
+          undefined,
+          () => {
+            const fallback = new THREE.Mesh(
+              new THREE.BoxGeometry(0.04, 0.04, 0.04),
+              new THREE.MeshStandardMaterial({ color: 0xf59e0b, wireframe: true }),
+            );
+            fallback.name = `fallback_mesh_${basename}`;
+            done(fallback);
+          },
+        );
+        return;
+      }
+
       const fallback = new THREE.Mesh(
         new THREE.BoxGeometry(0.04, 0.04, 0.04),
         new THREE.MeshStandardMaterial({ color: 0xf59e0b, wireframe: true }),

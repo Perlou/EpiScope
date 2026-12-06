@@ -1,0 +1,12 @@
+apiVersion: v2
+name: episcope
+description: EpiScope 2.0 Enterprise Embodied AI Data Operations & 3D Studio Platform (On-Prem / Air-Gapped Ready)
+type: application
+version: 2.0.0
+appVersion: "2.0.0"
+keywords:
+  - robotics
+  - embodied-ai
+  - mcap
+  - lerobot
+  - foxglove
