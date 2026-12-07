@@ -12,6 +12,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useCopilotStore } from '@/store/useCopilotStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 
@@ -37,6 +38,7 @@ export function CopilotPanel() {
   const setShowObservabilityModal = useCopilotStore((s) => s.setShowObservabilityModal);
 
   const activeMeta = useEpisodeStore((s) => s.activeMeta);
+  const quota = useAuthStore((s) => s.quota);
   const [input, setInput] = useState('');
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -65,6 +67,20 @@ export function CopilotPanel() {
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {quota && (
+            <span
+              className={`px-1.5 py-0.5 rounded border font-mono text-[10px] tabular-nums ${
+                quota.ai_calls_remaining === 0
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                  : quota.ai_calls_used / Math.max(quota.ai_quota_monthly, 1) >= 0.8
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                    : 'bg-surface-900 text-zinc-300 border-surface-700'
+              }`}
+              title={`组织「${quota.org_name}」本月 AI 配额（Copilot + VLM + 搜帧）`}
+            >
+              AI {quota.ai_calls_used}/{quota.ai_quota_monthly}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setShowObservabilityModal(true)}

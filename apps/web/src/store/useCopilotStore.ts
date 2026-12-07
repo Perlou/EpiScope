@@ -5,7 +5,7 @@ import {
 } from '@/core/AgentActionDispatcher';
 import { apiClient } from '@/services/apiClient';
 import { streamCopilotChat } from '@/services/copilotStream';
-import { useAuthStore } from '@/store/useAuthStore';
+import { registerAuthSessionResetListener, useAuthStore } from '@/store/useAuthStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 
 export interface ToolCallBadge {
@@ -224,6 +224,7 @@ export const useCopilotStore = create<CopilotStoreState>((set, get) => ({
       }));
     } finally {
       set({ streaming: false });
+      void useAuthStore.getState().refreshQuota();
     }
   },
 
@@ -264,3 +265,7 @@ export const useCopilotStore = create<CopilotStoreState>((set, get) => ({
 
   setShowObservabilityModal: (show) => set({ showObservabilityModal: show }),
 }));
+
+registerAuthSessionResetListener(() => {
+  useCopilotStore.getState().clearMessages();
+});

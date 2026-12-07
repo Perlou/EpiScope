@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 import pyarrow.parquet as pq
 from openai import AsyncOpenAI
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -339,6 +339,8 @@ async def run_vlm_qa_job(
     episode: Episode,
     user: User,
     req: VlmQaRunRequest,
+    *,
+    org_id: str | None = None,
 ) -> VlmQaJob:
     """
     Executes low-cost Contact-Sheet VLM semantic QA (< ¥0.02/episode):
@@ -514,19 +516,24 @@ async def run_vlm_qa_job(
                     )
                 )
 
-    # Record usage for commercial billing
-    primary_org = (
-        await db.execute(select(Organization).order_by(Organization.created_at.asc()).limit(1))
-    ).scalar_one_or_none()
-    if primary_org is not None:
+    # Record usage for the caller's actual organization (accurate multi-tenant billing)
+    target_org_id = org_id
+    if target_org_id is None:
+        primary_org = (
+            await db.execute(select(Organization).order_by(Organization.created_at.asc()).limit(1))
+        ).scalar_one_or_none()
+        target_org_id = primary_org.id if primary_org else None
+    if target_org_id is not None:
         db.add(
             UsageRecord(
-                org_id=primary_org.id,
+                org_id=target_org_id,
                 metric_type="vlm_qa_job",
-                quantity=float(keyframes_sampled),
+                quantity=1.0,
                 billing_period=datetime.now(UTC).strftime("%Y-%m"),
                 metadata_json={
+                    "user_id": user.id,
                     "episode_code": episode.episode_code,
+                    "keyframes_sampled": keyframes_sampled,
                     "estimated_cost_cny": est_cost_cny,
                 },
             )
@@ -559,11 +566,22 @@ async def ensure_all_episodes_indexed(db: AsyncSession) -> int:
     return indexed
 
 
-async def search_frames(db: AsyncSession, req: FrameSearchRequest) -> FrameSearchResponse:
+async def search_frames(
+    db: AsyncSession,
+    req: FrameSearchRequest,
+    *,
+    org_id: str | None = None,
+    include_legacy_unscoped: bool = True,
+) -> FrameSearchResponse:
     t0 = time.perf_counter()
     await ensure_all_episodes_indexed(db)
 
     stmt = select(FrameEmbedding, Episode).join(Episode, Episode.id == FrameEmbedding.episode_id)
+    if org_id is not None:
+        if include_legacy_unscoped:
+            stmt = stmt.where(or_(Episode.org_id == org_id, Episode.org_id.is_(None)))
+        else:
+            stmt = stmt.where(Episode.org_id == org_id)
     if req.episode_id:
         stmt = stmt.where(FrameEmbedding.episode_id == req.episode_id)
 

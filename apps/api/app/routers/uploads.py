@@ -16,7 +16,7 @@ from app.schemas.pipeline import (
     MultipartPartResponse,
     UploadSessionOut,
 )
-from app.services import upload_service
+from app.services import quota_service, upload_service
 
 router = APIRouter(tags=["Uploads & Async Ingest"])
 
@@ -38,6 +38,7 @@ async def init_upload(
         ),
     ],
 ) -> MultipartInitResponse:
+    await quota_service.enforce_storage_quota(db, actor, incoming_bytes=body.total_size)
     session, deduplicated = await upload_service.init_multipart_upload(db, body, actor)
     uploaded_nums = sorted(int(k) for k in (session.uploaded_parts or {}).keys())
     return MultipartInitResponse(

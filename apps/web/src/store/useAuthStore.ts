@@ -1,7 +1,19 @@
 import { create } from 'zustand';
-import { apiClient, type ApiUser, type PlanTier, type UserRole } from '@/services/apiClient';
+import {
+  apiClient,
+  type ApiAuthQuota,
+  type ApiUser,
+  type PlanTier,
+  type UserRole,
+} from '@/services/apiClient';
 
 const TOKEN_STORAGE_KEY = 'episcope_jwt_token';
+const authSessionResetListeners = new Set<() => void>();
+
+export function registerAuthSessionResetListener(fn: () => void): () => void {
+  authSessionResetListeners.add(fn);
+  return () => authSessionResetListeners.delete(fn);
+}
 
 export type DataSourceMode = 'api' | 'offline_mock';
 
@@ -34,6 +46,7 @@ export const DEMO_ACCOUNTS: Array<{
 interface AuthStoreState {
   token: string | null;
   user: ApiUser | null;
+  quota: ApiAuthQuota | null;
   mode: DataSourceMode;
   apiReachable: boolean;
   authLoading: boolean;
@@ -41,6 +54,7 @@ interface AuthStoreState {
   showLoginModal: boolean;
 
   bootstrapAuth: () => Promise<void>;
+  refreshQuota: () => Promise<void>;
   loginWithCredentials: (email: string, password: string) => Promise<boolean>;
   registerOrganization: (input: {
     email: string;
@@ -63,11 +77,26 @@ interface AuthStoreState {
 export const useAuthStore = create<AuthStoreState>((set, get) => ({
   token: typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null,
   user: null,
+  quota: null,
   mode: 'offline_mock',
   apiReachable: false,
   authLoading: false,
   authError: null,
   showLoginModal: false,
+
+  refreshQuota: async () => {
+    const { token, mode } = get();
+    if (!token || mode !== 'api') {
+      set({ quota: null });
+      return;
+    }
+    try {
+      const q = await apiClient.getMyQuota(token);
+      set({ quota: q });
+    } catch {
+      // keep previous quota on transient error
+    }
+  },
 
   bootstrapAuth: async () => {
     set({ authLoading: true, authError: null });
@@ -80,10 +109,11 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         try {
           const me = await apiClient.getMe(existingToken);
           set({ user: me, mode: 'api', authLoading: false });
+          void get().refreshQuota();
           return;
         } catch {
           localStorage.removeItem(TOKEN_STORAGE_KEY);
-          set({ token: null, user: null });
+          set({ token: null, user: null, quota: null });
         }
       }
 
@@ -111,6 +141,8 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         authLoading: false,
         showLoginModal: false,
       });
+      for (const fn of authSessionResetListeners) fn();
+      void get().refreshQuota();
       return true;
     } catch (err) {
       set({
@@ -140,6 +172,8 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         authLoading: false,
         showLoginModal: false,
       });
+      for (const fn of authSessionResetListeners) fn();
+      void get().refreshQuota();
       return true;
     } catch (err) {
       set({
@@ -163,6 +197,8 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         authLoading: false,
         showLoginModal: false,
       });
+      for (const fn of authSessionResetListeners) fn();
+      void get().refreshQuota();
       return true;
     } catch (err) {
       set({
@@ -187,6 +223,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   logout: () => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
-    set({ token: null, user: null, mode: 'offline_mock' });
+    set({ token: null, user: null, quota: null, mode: 'offline_mock' });
+    for (const fn of authSessionResetListeners) fn();
   },
 }));

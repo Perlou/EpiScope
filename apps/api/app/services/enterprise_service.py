@@ -17,11 +17,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.agent_trace import AgentTrace
 from app.models.audit_log import AuditLog
 from app.models.episode import Episode
 from app.models.tenant import (
@@ -34,7 +33,6 @@ from app.models.tenant import (
     Project,
     UsageRecord,
 )
-from app.models.upload import UploadSession, UploadStatus
 from app.models.user import User
 from app.schemas.enterprise import (
     ApiKeyCreate,
@@ -48,6 +46,7 @@ from app.schemas.enterprise import (
     ProjectCreate,
     UsageQuotaSummary,
 )
+from app.services import quota_service
 
 PLAN_CATALOG: dict[PlanTier, PlanSpecOut] = {
     PlanTier.FREE: PlanSpecOut(
@@ -404,37 +403,13 @@ async def revoke_api_key(db: AsyncSession, key_id: str, org_id: str) -> ApiKey:
 
 
 async def get_billing_summary(db: AsyncSession, org: Organization) -> BillingSummaryResponse:
-    period = datetime.now(UTC).strftime("%Y-%m")
-
-    seats_used = int(
-        (
-            await db.execute(
-                select(func.count(OrganizationMember.id)).where(
-                    OrganizationMember.org_id == org.id
-                )
-            )
-        ).scalar_one()
-    )
-    devices_count = int(
-        (
-            await db.execute(select(func.count(Device.id)).where(Device.org_id == org.id))
-        ).scalar_one()
-    )
-    episodes_count = int((await db.execute(select(func.count(Episode.id)))).scalar_one())
-    ai_calls_used = int((await db.execute(select(func.count(AgentTrace.id)))).scalar_one())
-
-    uploaded_bytes = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(UploadSession.total_size), 0)).where(
-                    UploadSession.status == UploadStatus.COMPLETED
-                )
-            )
-        ).scalar_one()
-    )
-    # Include baseline storage estimate for seeded episodes (~1.8 MB/episode) + uploaded bytes
-    storage_bytes_total = uploaded_bytes + episodes_count * 1_800_000
-    storage_gb_used = round(storage_bytes_total / (1024**3), 3)
+    snap = await quota_service.get_org_quota_snapshot(db, org)
+    period = snap.billing_period
+    seats_used = snap.seats_used
+    devices_count = snap.devices_count
+    episodes_count = snap.episodes_count
+    ai_calls_used = snap.ai_calls_used
+    storage_gb_used = round(snap.storage_gb_used, 3)
 
     spec = PLAN_CATALOG[org.plan_tier]
     if org.plan_tier == PlanTier.ENTERPRISE:

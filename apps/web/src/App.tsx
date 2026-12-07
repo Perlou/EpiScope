@@ -7,7 +7,7 @@ import { PerfHud } from '@/components/overlays/PerfHud';
 import { TimelineBar } from '@/components/timeline/TimelineBar';
 import { masterClock } from '@/core/MasterClock';
 import { setApiLatencyListener } from '@/services/apiClient';
-import { useAuthStore } from '@/store/useAuthStore';
+import { registerAuthSessionResetListener, useAuthStore } from '@/store/useAuthStore';
 import { useCopilotStore } from '@/store/useCopilotStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
@@ -85,6 +85,9 @@ export function App() {
 
   useEffect(() => {
     void bootstrapAuth().then(() => refreshCatalog());
+    return registerAuthSessionResetListener(() => {
+      void refreshCatalog();
+    });
   }, [bootstrapAuth, refreshCatalog]);
 
   // Keep Foxglove TopicTree & Diagnostics panels synchronized whenever an episode loads

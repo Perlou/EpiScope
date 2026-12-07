@@ -107,6 +107,7 @@ async def test_ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "tokens": tokens,
             "episode_id": episode_id,
             "parquet_bytes": pq_bytes,
+            "session_factory": session_factory,
         }
 
     await test_engine.dispose()

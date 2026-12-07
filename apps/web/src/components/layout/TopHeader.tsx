@@ -72,6 +72,7 @@ export function TopHeader({
 
   const mode = useAuthStore((s) => s.mode);
   const user = useAuthStore((s) => s.user);
+  const quota = useAuthStore((s) => s.quota);
   const setShowLoginModal = useAuthStore((s) => s.setShowLoginModal);
   const setShowObservabilityModal = useCopilotStore((s) => s.setShowObservabilityModal);
 
@@ -446,6 +447,29 @@ export function TopHeader({
                   : '离线演示模式'}
           </span>
         </button>
+
+        {/* Live Tenant AI Quota Pill */}
+        {mode === 'api' && quota && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenu('none');
+              onOpenEnterpriseModal?.();
+            }}
+            className={`hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10.5px] tabular-nums transition-colors ${
+              quota.ai_calls_remaining === 0
+                ? 'bg-rose-500/15 text-rose-300 border-rose-500/45 hover:bg-rose-500/25'
+                : quota.ai_calls_used / Math.max(quota.ai_quota_monthly, 1) >= 0.8
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+                  : 'bg-surface-850 text-zinc-300 border-surface-700 hover:bg-surface-800'
+            }`}
+            title={`组织「${quota.org_name}」(${quota.plan_tier}) 本月 AI 额度 · 点击管理套餐升级`}
+          >
+            <span>
+              AI {quota.ai_calls_used}/{quota.ai_quota_monthly}
+            </span>
+          </button>
+        )}
 
         {/* RBAC Role Switcher */}
         <button

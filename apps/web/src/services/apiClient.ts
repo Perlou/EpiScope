@@ -1028,6 +1028,11 @@ export const apiClient = {
     });
   },
 
+  // --- Auth & Live Session Quota ---
+  getMyQuota(token: string): Promise<ApiAuthQuota> {
+    return requestJson('/api/v1/auth/quota', {}, token);
+  },
+
   // --- v2.1: QA Operational Analytics & Batch Status Transitions ---
   fetchQaAnalytics(token: string): Promise<ApiQAAnalytics> {
     return requestJson('/api/v1/qa/analytics', {}, token);
@@ -1050,6 +1055,23 @@ export const apiClient = {
     );
   },
 };
+
+export interface ApiAuthQuota {
+  org_id: string;
+  org_name: string;
+  org_slug: string;
+  plan_tier: PlanTier;
+  billing_period: string;
+  seats_used: number;
+  seat_limit: number;
+  storage_gb_used: number;
+  storage_gb_limit: number;
+  ai_calls_used: number;
+  ai_quota_monthly: number;
+  ai_calls_remaining: number;
+  devices_count: number;
+  episodes_count: number;
+}
 
 export interface ApiQAAnalytics {
   total_episodes: number;

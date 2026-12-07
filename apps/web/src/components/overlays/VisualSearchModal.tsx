@@ -142,6 +142,7 @@ export function VisualSearchModal({ open, onClose }: VisualSearchModalProps) {
       if (autoAnnotate) {
         await loadEpisodeById(activeEpisodeId);
       }
+      void useAuthStore.getState().refreshQuota();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '执行 VLM 质检失败');
     } finally {

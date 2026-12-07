@@ -294,6 +294,7 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
     try {
       const updated = await apiClient.changeEnterprisePlan(token, tier);
       setBilling(updated);
+      void useAuthStore.getState().refreshQuota();
       flashToast(`租户套餐已切换至 ${tier.toUpperCase()}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '切换套餐失败');
@@ -323,6 +324,7 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
     try {
       const res = await apiClient.activateLicense(token, licenseInput.trim());
       setBilling(res.billing);
+      void useAuthStore.getState().refreshQuota();
       setLicenseInput('');
       flashToast('离线私有化 Enterprise License 校验通过并已生效！');
     } catch (err) {

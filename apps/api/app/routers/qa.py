@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -17,9 +17,19 @@ from app.schemas.qa import (
     QAAnnotationPatch,
     StatusTransitionRequest,
 )
-from app.services import qa_service
+from app.services import episode_service, qa_service
 
 router = APIRouter(tags=["QA Workflow"])
+
+
+async def _ensure_tenant_episode(db: AsyncSession, episode_id: str, user: User) -> str:
+    org_id, include_legacy = await resolve_tenant_scope(db, user)
+    ep = await episode_service.get_episode_by_id_or_code(
+        db, episode_id, org_id=org_id, include_legacy_unscoped=include_legacy
+    )
+    if ep is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Episode 不存在")
+    return ep.id
 
 
 @router.post("/episodes/{episode_id}/status", response_model=EpisodeOut)
@@ -31,7 +41,8 @@ async def transition_status(
         User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER, scope="qa:write"))
     ],
 ) -> EpisodeOut:
-    ep = await qa_service.transition_episode_status(db, episode_id, body, actor)
+    scoped_id = await _ensure_tenant_episode(db, episode_id, actor)
+    ep = await qa_service.transition_episode_status(db, scoped_id, body, actor)
     return EpisodeOut.model_validate(ep)
 
 
@@ -39,9 +50,10 @@ async def transition_status(
 async def get_annotations(
     episode_id: str,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> list[QAAnnotationOut]:
-    rows = await qa_service.list_annotations(db, episode_id)
+    scoped_id = await _ensure_tenant_episode(db, episode_id, current_user)
+    rows = await qa_service.list_annotations(db, scoped_id)
     return [QAAnnotationOut.model_validate(r) for r in rows]
 
 
@@ -58,7 +70,8 @@ async def create_annotation(
         User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER, scope="qa:write"))
     ],
 ) -> QAAnnotationOut:
-    ann = await qa_service.create_human_annotation(db, episode_id, body, actor)
+    scoped_id = await _ensure_tenant_episode(db, episode_id, actor)
+    ann = await qa_service.create_human_annotation(db, scoped_id, body, actor)
     return QAAnnotationOut.model_validate(ann)
 
 
@@ -77,9 +90,10 @@ async def update_annotation(
 async def get_audit_logs(
     episode_id: str,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> list[AuditLogOut]:
-    rows = await qa_service.list_audit_logs(db, episode_id)
+    scoped_id = await _ensure_tenant_episode(db, episode_id, current_user)
+    rows = await qa_service.list_audit_logs(db, scoped_id)
     out: list[AuditLogOut] = []
     for log, username in rows:
         item = AuditLogOut.model_validate(log)

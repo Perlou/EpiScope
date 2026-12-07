@@ -17,7 +17,7 @@ from app.models.tenant import Organization, OrganizationMember, Project
 from app.models.user import User, UserRole
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
 from app.schemas.enterprise import AcceptInviteRequest, SsoCallbackRequest
-from app.services import sso_team_service
+from app.services import quota_service, sso_team_service
 from app.services.enterprise_service import PLAN_CATALOG
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -107,6 +107,16 @@ async def register(
 @router.get("/me", response_model=UserOut)
 async def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> UserOut:
     return UserOut.model_validate(current_user)
+
+
+@router.get("/quota")
+async def get_my_quota(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    org = await quota_service.resolve_user_primary_org(db, current_user)
+    snap = await quota_service.get_org_quota_snapshot(db, org)
+    return snap.to_dict()
 
 
 @router.post("/accept-invite", response_model=TokenResponse)
