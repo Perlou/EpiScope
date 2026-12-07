@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FoxgloveLiveClient } from '@/core/FoxgloveLiveClient';
 import { LiveMcapRecorder } from '@/core/LiveMcapRecorder';
 import { parseMcapBytes } from '@/core/McapParser';
+import { resolveJointBindingNames } from '@/core/UrdfRig';
 import {
   decodeRos2CompressedImage,
   decodeRos2JointState,
@@ -281,5 +282,47 @@ describe('Track A — ROS 2 CDR Binary Codec & MCAP PointCloud2', () => {
     expect(parsed.payload.jointNames).toEqual(['panda_joint1', 'panda_joint2', 'panda_joint3']);
     expect(parsed.pointCloud).not.toBeNull();
     expect(parsed.pointCloud!.pointCount).toBe(2);
+  });
+
+  it('binds 14-DoF HuggingFace ALOHA, cross-robot Panda aliases, and generic joint_i fallback', () => {
+    const aloha14 = [
+      'left_waist',
+      'left_shoulder',
+      'left_elbow',
+      'left_forearm_roll',
+      'left_wrist_angle',
+      'left_wrist_rotate',
+      'left_gripper',
+      'right_waist',
+      'right_shoulder',
+      'right_elbow',
+      'right_forearm_roll',
+      'right_wrist_angle',
+      'right_wrist_rotate',
+      'right_gripper',
+    ];
+    // Exact 14-DoF ALOHA -> 14/14 1-to-1 match
+    expect(resolveJointBindingNames(aloha14, aloha14)).toEqual(aloha14);
+
+    // Cross-robot preview: 8-DoF Panda data on ALOHA URDF
+    const panda8 = [
+      'panda_joint1',
+      'panda_joint2',
+      'panda_joint3',
+      'panda_joint4',
+      'panda_joint5',
+      'panda_joint6',
+      'panda_joint7',
+      'panda_finger_joint1',
+    ];
+    const cross = resolveJointBindingNames(panda8, aloha14);
+    expect(cross[0]).toBe('left_waist');
+    expect(cross[3]).toBe('right_waist');
+    expect(cross[7]).toBe('left_gripper');
+    expect(cross.every((x) => x !== null)).toBe(true);
+
+    // Generic dataset joint_0..3 positional fallback onto Panda URDF
+    const generic = resolveJointBindingNames(['joint_0', 'joint_1', 'joint_2', 'joint_3'], panda8);
+    expect(generic).toEqual(['panda_joint1', 'panda_joint2', 'panda_joint3', 'panda_joint4']);
   });
 });

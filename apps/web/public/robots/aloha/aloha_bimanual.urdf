@@ -17,29 +17,26 @@
     <color rgba="0.78 0.82 0.88 1.0"/>
   </material>
 
-  <!-- Dual-Arm Aluminum Workstation Table Base (Z-up, rests on Z=0) -->
+  <!-- Dual-Arm Aluminum Workstation Table Base (ROS Z-up, rests on Z=0) -->
   <link name="aloha_base">
-    <!-- Tabletop slab -->
     <visual>
       <origin xyz="0.12 0 0.03" rpy="0 0 0"/>
       <geometry>
-        <box size="0.62 0.86 0.04"/>
+        <box size="0.68 0.92 0.04"/>
       </geometry>
       <material name="aloha_frame"/>
     </visual>
-    <!-- Rear vertical camera mast -->
     <visual>
-      <origin xyz="-0.14 0 0.42" rpy="0 0 0"/>
+      <origin xyz="-0.16 0 0.42" rpy="0 0 0"/>
       <geometry>
         <box size="0.04 0.04 0.78"/>
       </geometry>
       <material name="aloha_carbon"/>
     </visual>
-    <!-- Overhead top-down stereo camera bar -->
     <visual>
       <origin xyz="0.08 0 0.79" rpy="0 0 0"/>
       <geometry>
-        <box size="0.46 0.045 0.035"/>
+        <box size="0.48 0.045 0.035"/>
       </geometry>
       <material name="aloha_carbon"/>
     </visual>
@@ -52,197 +49,285 @@
     </visual>
     <!-- Left arm pedestal -->
     <visual>
-      <origin xyz="-0.08 0.28 0.09" rpy="0 0 0"/>
+      <origin xyz="-0.08 0.30 0.085" rpy="0 0 0"/>
       <geometry>
-        <cylinder radius="0.065" length="0.08"/>
+        <cylinder radius="0.062" length="0.07"/>
       </geometry>
       <material name="aloha_violet"/>
     </visual>
     <!-- Right arm pedestal -->
     <visual>
-      <origin xyz="-0.08 -0.28 0.09" rpy="0 0 0"/>
+      <origin xyz="-0.08 -0.30 0.085" rpy="0 0 0"/>
       <geometry>
-        <cylinder radius="0.065" length="0.08"/>
+        <cylinder radius="0.062" length="0.07"/>
       </geometry>
       <material name="aloha_cyan"/>
     </visual>
   </link>
 
-  <!-- ==================== LEFT ARM (Mapped to joints 1, 2, 3, finger) ==================== -->
-  <joint name="panda_joint1" type="revolute">
+  <!-- ==================== LEFT ARM (7-DoF: left_waist .. left_gripper) ==================== -->
+  <joint name="left_waist" type="revolute">
     <parent link="aloha_base"/>
-    <child link="left_shoulder"/>
-    <origin xyz="-0.08 0.28 0.14" rpy="0 0 0"/>
+    <child link="left_shoulder_link"/>
+    <origin xyz="-0.08 0.30 0.12" rpy="0 0 0"/>
     <axis xyz="0 0 1"/>
     <limit lower="-3.14" upper="3.14" effort="50" velocity="3.0"/>
   </joint>
-  <link name="left_shoulder">
+  <link name="left_shoulder_link">
     <visual>
-      <origin xyz="0 0 0.06" rpy="0 0 0"/>
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
       <geometry>
-        <cylinder radius="0.048" length="0.12"/>
+        <cylinder radius="0.045" length="0.10"/>
       </geometry>
       <material name="aloha_metal"/>
     </visual>
   </link>
 
-  <joint name="panda_joint2" type="revolute">
-    <parent link="left_shoulder"/>
-    <child link="left_upper_arm"/>
-    <origin xyz="0 0 0.12" rpy="0 0 0"/>
+  <joint name="left_shoulder" type="revolute">
+    <parent link="left_shoulder_link"/>
+    <child link="left_upper_arm_link"/>
+    <origin xyz="0 0 0.10" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-2.2" upper="2.2" effort="50" velocity="3.0"/>
+    <limit lower="-2.4" upper="2.4" effort="50" velocity="3.0"/>
   </joint>
-  <link name="left_upper_arm">
+  <link name="left_upper_arm_link">
     <visual>
-      <origin xyz="0.14 0 0.09" rpy="0 0.95 0"/>
+      <origin xyz="0 0 0.14" rpy="0 0 0"/>
       <geometry>
-        <cylinder radius="0.032" length="0.32"/>
+        <cylinder radius="0.028" length="0.28"/>
       </geometry>
       <material name="aloha_carbon"/>
     </visual>
     <visual>
-      <origin xyz="0.27 0 0.18" rpy="1.5708 0 0"/>
+      <origin xyz="0 0 0.28" rpy="1.5708 0 0"/>
       <geometry>
-        <cylinder radius="0.04" length="0.06"/>
+        <cylinder radius="0.036" length="0.055"/>
       </geometry>
       <material name="aloha_violet"/>
     </visual>
   </link>
 
-  <joint name="panda_joint3" type="revolute">
-    <parent link="left_upper_arm"/>
-    <child link="left_forearm"/>
-    <origin xyz="0.27 0 0.18" rpy="0 0 0"/>
+  <joint name="left_elbow" type="revolute">
+    <parent link="left_upper_arm_link"/>
+    <child link="left_upper_forearm_link"/>
+    <origin xyz="0 0 0.28" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <limit lower="-2.6" upper="2.6" effort="40" velocity="3.5"/>
   </joint>
-  <link name="left_forearm">
+  <link name="left_upper_forearm_link">
     <visual>
-      <origin xyz="0.14 -0.05 -0.03" rpy="0 1.45 -0.35"/>
+      <origin xyz="0.08 0 0" rpy="0 1.5708 0"/>
       <geometry>
-        <cylinder radius="0.025" length="0.28"/>
-      </geometry>
-      <material name="aloha_metal"/>
-    </visual>
-    <visual>
-      <origin xyz="0.27 -0.09 -0.05" rpy="0 0 0"/>
-      <geometry>
-        <box size="0.06 0.05 0.04"/>
-      </geometry>
-      <material name="aloha_violet"/>
-    </visual>
-  </link>
-
-  <joint name="panda_finger_joint1" type="prismatic">
-    <parent link="left_forearm"/>
-    <child link="left_finger"/>
-    <origin xyz="0.31 -0.09 -0.05" rpy="0 0 0"/>
-    <axis xyz="0 1 0"/>
-    <limit lower="0.0" upper="0.045" effort="20" velocity="0.2"/>
-  </joint>
-  <link name="left_finger">
-    <visual>
-      <origin xyz="0.025 0.012 0" rpy="0 0 0"/>
-      <geometry>
-        <box size="0.065 0.012 0.018"/>
-      </geometry>
-      <material name="aloha_cyan"/>
-    </visual>
-    <visual>
-      <origin xyz="0.025 -0.022 0" rpy="0 0 0"/>
-      <geometry>
-        <box size="0.065 0.012 0.018"/>
-      </geometry>
-      <material name="aloha_cyan"/>
-    </visual>
-  </link>
-
-  <!-- ==================== RIGHT ARM (Mapped to joints 4, 5, 6, 7 + panda_eef) ==================== -->
-  <joint name="panda_joint4" type="revolute">
-    <parent link="aloha_base"/>
-    <child link="right_shoulder"/>
-    <origin xyz="-0.08 -0.28 0.14" rpy="0 0 0"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="-3.14" upper="3.14" effort="50" velocity="3.0"/>
-  </joint>
-  <link name="right_shoulder">
-    <visual>
-      <origin xyz="0 0 0.06" rpy="0 0 0"/>
-      <geometry>
-        <cylinder radius="0.048" length="0.12"/>
+        <cylinder radius="0.024" length="0.16"/>
       </geometry>
       <material name="aloha_metal"/>
     </visual>
   </link>
 
-  <joint name="panda_joint5" type="revolute">
-    <parent link="right_shoulder"/>
-    <child link="right_upper_arm"/>
-    <origin xyz="0 0 0.12" rpy="0 0 0"/>
-    <axis xyz="0 1 0"/>
-    <limit lower="-2.2" upper="2.2" effort="50" velocity="3.0"/>
-  </joint>
-  <link name="right_upper_arm">
-    <visual>
-      <origin xyz="0.14 0 0.09" rpy="0 0.95 0"/>
-      <geometry>
-        <cylinder radius="0.032" length="0.32"/>
-      </geometry>
-      <material name="aloha_carbon"/>
-    </visual>
-    <visual>
-      <origin xyz="0.27 0 0.18" rpy="1.5708 0 0"/>
-      <geometry>
-        <cylinder radius="0.04" length="0.06"/>
-      </geometry>
-      <material name="aloha_cyan"/>
-    </visual>
-  </link>
-
-  <joint name="panda_joint6" type="revolute">
-    <parent link="right_upper_arm"/>
-    <child link="right_forearm"/>
-    <origin xyz="0.27 0 0.18" rpy="0 0 0"/>
-    <axis xyz="0 1 0"/>
-    <limit lower="-2.6" upper="2.6" effort="40" velocity="3.5"/>
-  </joint>
-  <link name="right_forearm">
-    <visual>
-      <origin xyz="0.14 0.05 -0.03" rpy="0 1.45 0.35"/>
-      <geometry>
-        <cylinder radius="0.025" length="0.28"/>
-      </geometry>
-      <material name="aloha_metal"/>
-    </visual>
-  </link>
-
-  <joint name="panda_joint7" type="revolute">
-    <parent link="right_forearm"/>
-    <child link="panda_eef"/>
-    <origin xyz="0.28 0.09 -0.05" rpy="0 0 0"/>
+  <joint name="left_forearm_roll" type="revolute">
+    <parent link="left_upper_forearm_link"/>
+    <child link="left_lower_forearm_link"/>
+    <origin xyz="0.16 0 0" rpy="0 0 0"/>
     <axis xyz="1 0 0"/>
-    <limit lower="-3.14" upper="3.14" effort="20" velocity="4.0"/>
+    <limit lower="-3.14" upper="3.14" effort="30" velocity="3.5"/>
   </joint>
-  <link name="panda_eef">
+  <link name="left_lower_forearm_link">
+    <visual>
+      <origin xyz="0.065 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.022" length="0.13"/>
+      </geometry>
+      <material name="aloha_carbon"/>
+    </visual>
+  </link>
+
+  <joint name="left_wrist_angle" type="revolute">
+    <parent link="left_lower_forearm_link"/>
+    <child link="left_wrist_link"/>
+    <origin xyz="0.13 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.2" upper="2.2" effort="25" velocity="4.0"/>
+  </joint>
+  <link name="left_wrist_link">
+    <visual>
+      <origin xyz="0.03 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.055 0.042 0.038"/>
+      </geometry>
+      <material name="aloha_violet"/>
+    </visual>
+  </link>
+
+  <joint name="left_wrist_rotate" type="revolute">
+    <parent link="left_wrist_link"/>
+    <child link="left_eef"/>
+    <origin xyz="0.06 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-3.14" upper="3.14" effort="20" velocity="4.5"/>
+  </joint>
+  <link name="left_eef">
     <visual>
       <origin xyz="0.02 0 0" rpy="0 0 0"/>
       <geometry>
-        <box size="0.055 0.05 0.04"/>
+        <box size="0.04 0.048 0.032"/>
+      </geometry>
+      <material name="aloha_metal"/>
+    </visual>
+  </link>
+
+  <joint name="left_gripper" type="prismatic">
+    <parent link="left_eef"/>
+    <child link="left_finger_link"/>
+    <origin xyz="0.045 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.02" upper="0.06" effort="20" velocity="0.3"/>
+  </joint>
+  <link name="left_finger_link">
+    <visual>
+      <origin xyz="0.028 0.015 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.06 0.01 0.016"/>
       </geometry>
       <material name="aloha_cyan"/>
     </visual>
     <visual>
-      <origin xyz="0.065 0.016 0" rpy="0 0 0"/>
+      <origin xyz="0.028 -0.015 0" rpy="0 0 0"/>
       <geometry>
-        <box size="0.055 0.012 0.018"/>
+        <box size="0.06 0.01 0.016"/>
+      </geometry>
+      <material name="aloha_cyan"/>
+    </visual>
+  </link>
+
+  <!-- ==================== RIGHT ARM (7-DoF: right_waist .. right_gripper) ==================== -->
+  <joint name="right_waist" type="revolute">
+    <parent link="aloha_base"/>
+    <child link="right_shoulder_link"/>
+    <origin xyz="-0.08 -0.30 0.12" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.14" upper="3.14" effort="50" velocity="3.0"/>
+  </joint>
+  <link name="right_shoulder_link">
+    <visual>
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.045" length="0.10"/>
+      </geometry>
+      <material name="aloha_metal"/>
+    </visual>
+  </link>
+
+  <joint name="right_shoulder" type="revolute">
+    <parent link="right_shoulder_link"/>
+    <child link="right_upper_arm_link"/>
+    <origin xyz="0 0 0.10" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.4" upper="2.4" effort="50" velocity="3.0"/>
+  </joint>
+  <link name="right_upper_arm_link">
+    <visual>
+      <origin xyz="0 0 0.14" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.028" length="0.28"/>
+      </geometry>
+      <material name="aloha_carbon"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.28" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.055"/>
+      </geometry>
+      <material name="aloha_cyan"/>
+    </visual>
+  </link>
+
+  <joint name="right_elbow" type="revolute">
+    <parent link="right_upper_arm_link"/>
+    <child link="right_upper_forearm_link"/>
+    <origin xyz="0 0 0.28" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.6" upper="2.6" effort="40" velocity="3.5"/>
+  </joint>
+  <link name="right_upper_forearm_link">
+    <visual>
+      <origin xyz="0.08 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.024" length="0.16"/>
+      </geometry>
+      <material name="aloha_metal"/>
+    </visual>
+  </link>
+
+  <joint name="right_forearm_roll" type="revolute">
+    <parent link="right_upper_forearm_link"/>
+    <child link="right_lower_forearm_link"/>
+    <origin xyz="0.16 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-3.14" upper="3.14" effort="30" velocity="3.5"/>
+  </joint>
+  <link name="right_lower_forearm_link">
+    <visual>
+      <origin xyz="0.065 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.022" length="0.13"/>
+      </geometry>
+      <material name="aloha_carbon"/>
+    </visual>
+  </link>
+
+  <joint name="right_wrist_angle" type="revolute">
+    <parent link="right_lower_forearm_link"/>
+    <child link="right_wrist_link"/>
+    <origin xyz="0.13 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.2" upper="2.2" effort="25" velocity="4.0"/>
+  </joint>
+  <link name="right_wrist_link">
+    <visual>
+      <origin xyz="0.03 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.055 0.042 0.038"/>
+      </geometry>
+      <material name="aloha_cyan"/>
+    </visual>
+  </link>
+
+  <joint name="right_wrist_rotate" type="revolute">
+    <parent link="right_wrist_link"/>
+    <child link="right_eef"/>
+    <origin xyz="0.06 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-3.14" upper="3.14" effort="20" velocity="4.5"/>
+  </joint>
+  <link name="right_eef">
+    <visual>
+      <origin xyz="0.02 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.04 0.048 0.032"/>
+      </geometry>
+      <material name="aloha_metal"/>
+    </visual>
+  </link>
+
+  <joint name="right_gripper" type="prismatic">
+    <parent link="right_eef"/>
+    <child link="right_finger_link"/>
+    <origin xyz="0.045 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.02" upper="0.06" effort="20" velocity="0.3"/>
+  </joint>
+  <link name="right_finger_link">
+    <visual>
+      <origin xyz="0.028 0.015 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.06 0.01 0.016"/>
       </geometry>
       <material name="aloha_violet"/>
     </visual>
     <visual>
-      <origin xyz="0.065 -0.016 0" rpy="0 0 0"/>
+      <origin xyz="0.028 -0.015 0" rpy="0 0 0"/>
       <geometry>
-        <box size="0.055 0.012 0.018"/>
+        <box size="0.06 0.01 0.016"/>
       </geometry>
       <material name="aloha_violet"/>
     </visual>

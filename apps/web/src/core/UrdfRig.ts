@@ -3,6 +3,77 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import URDFLoader, { type URDFJoint, type URDFRobot } from 'urdf-loader';
 import type { TimelineBuffer } from './TimelineBuffer';
 
+const CROSS_ROBOT_ALIASES: Record<string, string[]> = {
+  panda_joint1: ['left_waist'],
+  panda_joint2: ['left_shoulder'],
+  panda_joint3: ['left_elbow'],
+  panda_joint4: ['right_waist'],
+  panda_joint5: ['right_shoulder'],
+  panda_joint6: ['right_elbow'],
+  panda_joint7: ['right_wrist_rotate'],
+  panda_finger_joint1: ['left_gripper', 'right_gripper'],
+  left_waist: ['panda_joint1'],
+  left_shoulder: ['panda_joint2'],
+  left_elbow: ['panda_joint3'],
+  left_forearm_roll: ['panda_joint4'],
+  left_wrist_angle: ['panda_joint5'],
+  left_wrist_rotate: ['panda_joint6'],
+  left_gripper: ['panda_finger_joint1'],
+  right_waist: ['panda_joint1'],
+  right_shoulder: ['panda_joint2'],
+  right_elbow: ['panda_joint3'],
+  right_wrist_rotate: ['panda_joint7'],
+  gripper: ['panda_finger_joint1', 'left_gripper'],
+};
+
+/**
+ * Pure joint-binding resolver supporting:
+ * 1. Exact URDF joint name match (e.g. HuggingFace ALOHA 14-DoF or Franka 8-DoF)
+ * 2. Cross-robot semantic aliases (when user previews Franka data on ALOHA or vice versa)
+ * 3. Positional fallback for generic `joint_0..N` datasets onto ordered movable URDF joints
+ */
+export function resolveJointBindingNames(
+  dataJointNames: string[],
+  movableUrdfJointNames: string[],
+): Array<string | null> {
+  const urdfSet = new Set(movableUrdfJointNames);
+  const used = new Set<string>();
+  const resolved: Array<string | null> = new Array(dataJointNames.length).fill(null);
+
+  // Pass 1: exact matches
+  for (let i = 0; i < dataJointNames.length; i++) {
+    const name = dataJointNames[i];
+    if (urdfSet.has(name) && !used.has(name)) {
+      resolved[i] = name;
+      used.add(name);
+    }
+  }
+
+  // Pass 2: cross-robot semantic aliases
+  for (let i = 0; i < dataJointNames.length; i++) {
+    if (resolved[i]) continue;
+    const aliases = CROSS_ROBOT_ALIASES[dataJointNames[i]] ?? [];
+    for (const candidate of aliases) {
+      if (urdfSet.has(candidate) && !used.has(candidate)) {
+        resolved[i] = candidate;
+        used.add(candidate);
+        break;
+      }
+    }
+  }
+
+  // Pass 3: positional fallback onto remaining movable URDF joints
+  const remainingUrdf = movableUrdfJointNames.filter((j) => !used.has(j));
+  let cursor = 0;
+  for (let i = 0; i < dataJointNames.length && cursor < remainingUrdf.length; i++) {
+    if (!resolved[i]) {
+      resolved[i] = remainingUrdf[cursor++];
+    }
+  }
+
+  return resolved;
+}
+
 /**
  * Encapsulates a URDF robot inside Three.js with mandatory ROS Z-up -> Three.js Y-up
  * coordinate alignment (-Math.PI / 2 around X on robotRoot), joint highlighting,
@@ -114,6 +185,8 @@ export class UrdfRig {
 
     this.eefLink =
       robot.links['panda_eef'] ??
+      robot.links['right_eef'] ??
+      robot.links['left_eef'] ??
       robot.links['panda_hand'] ??
       robot.links['ee_link'] ??
       null;
@@ -127,15 +200,18 @@ export class UrdfRig {
     if (!this.robot) return;
 
     const jointsMap = this.robot.joints;
+    const movableNames = Object.entries(jointsMap)
+      .filter(([, j]) => j.jointType !== 'fixed' && j.name !== 'panda_finger_joint2')
+      .map(([k]) => k);
+    const resolvedNames = resolveJointBindingNames(jointNames, movableNames);
+
     for (let i = 0; i < jointNames.length; i++) {
       const name = jointNames[i];
-      const joint = jointsMap[name] ?? null;
+      const targetName = resolvedNames[i];
+      const joint = targetName ? (jointsMap[targetName] ?? null) : null;
       this.boundJoints.push(joint);
       if (name === 'panda_finger_joint1' || name === 'gripper') {
         this.fingerMasterIndex = i;
-        if (!joint && jointsMap['panda_finger_joint1']) {
-          this.boundJoints[i] = jointsMap['panda_finger_joint1'];
-        }
         this.fingerMirrorJoint = jointsMap['panda_finger_joint2'] ?? null;
       }
     }

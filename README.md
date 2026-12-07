@@ -22,7 +22,7 @@
 ### 1. Foxglove / Rerun 级 60 FPS 工业 Studio 工作台 (`apps/web/`)
 - **纯 TS 零重渲染渲染引擎**：`MasterClock` 单例直驱 Three.js（`urdf-loader` + `STLLoader`）、`uPlot` 游标、多路 `<video>`（`rVFC` 同步误差 `< 16ms`）与时间轴 DOM Ref；Web Worker（`Comlink` + `hyparquet` + `@mcap/core`）以通道优先 SoA 零拷贝移交主线程。
 - **原生 ROS 2 CDR 二进制解析 + 真机实时流**：内置零依赖 `Ros2CdrDecoder` 直接解码二进制 `.mcap` 中的 `sensor_msgs/msg/JointState`、`sensor_msgs/msg/PointCloud2`（真实 XYZ + RGB 点云）与 `sensor_msgs/msg/CompressedImage`；支持全屏拖拽 `.mcap`/`.parquet`/`.urdf+.stl`/`.mp4` 秒开，以及 `foxglove.websocket.v1` 真机 WebSocket 直连。
-- **多机型 3D + 2D 画框 + 时间轴雪碧图 + 亮暗双色主题**：内置 `Franka Panda 7-DOF` 与 `ALOHA 双臂协同台` URDF 一键切换、PointCloud2 点云、TF 坐标系树、2D 相机 `1x–4x` 缩放平移与直接画框写入质检标注、鼠标悬停时间轴 `5×4` 缩略图雪碧图预览、亮色/暗色高对比双主题一键切换，以及首屏主包 `187.7 kB` 极致分包懒加载。
+- **多机型 3D + 2D 画框 + 时间轴雪碧图 + 亮暗双色主题**：内置 `Franka Panda 7-DOF` 与真 **14-DoF `ALOHA 双臂协同台`** URDF 一键切换（智能关节名与跨机型别名映射）、PointCloud2 点云、TF 坐标系树、2D 相机 `1x–4x` 缩放平移与直接画框写入质检标注、鼠标悬停时间轴 `5×4` 缩略图雪碧图预览、亮色/暗色高对比双主题一键切换，以及首屏主包极速分包懒加载。
 
 ### 2. 工业级数据入湖、Events 切片、数据集版本化与 Python SDK/CLI (`packages/episcope-sdk/`)
 - **客户端分片断点续传 + 独立异步 Worker**：浏览器 SHA-256 秒传去重 + 分片上传 + 独立 `python -m app.worker` 异步流水线（格式解析 → `ffmpeg` 短 GOP `faststart` 转码 → PyArrow 数值预检）。
@@ -63,7 +63,7 @@ make up
 pnpm install
 cd apps/api && uv sync --python 3.12 --extra dev && cd ../..
 
-# 2. 初始化种子数据（3 个 RBAC 账号、8 条真实 Parquet/MP4、租户/机队/BYOC/向量索引）
+# 2. 初始化种子数据（3 个 RBAC 账号、24 条多机型真实 Parquet/MP4、租户/机队/BYOC/向量索引）
 make seed-api
 
 # 3. 分别启动后端 API、异步 Worker（可选）与前端 Studio
@@ -90,7 +90,7 @@ make dev-web
 
 ```bash
 make ci-local
-make test-e2e   # 启动前后端与 ROS 2 推流器后运行 Playwright 真浏览器 E2E（4 条全栈链路）
+make test-e2e   # 启动前后端与 ROS 2 推流器后运行 Playwright 真浏览器 E2E（5 条全栈链路）
 ```
 
-一次执行前端 `tsc`、`eslint`、`vitest`（**15 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**40 项**）；另含 **4 项 Playwright 真浏览器 E2E 全栈测试**并已接入 GitHub Actions CI。
+一次执行前端 `tsc`、`eslint`、`vitest`（**16 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**40 项**）；另含 **5 项 Playwright 真浏览器 E2E 全栈测试**（共 **61 项** 自动化验证）并已接入 GitHub Actions CI。
