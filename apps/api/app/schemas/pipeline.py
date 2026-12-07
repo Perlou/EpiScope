@@ -158,3 +158,31 @@ class DatasetVersionDiffResponse(BaseModel):
     unchanged_count: int
     frame_delta: int
     duration_delta_sec: float
+
+
+class HfDatasetPresetOut(BaseModel):
+    repo: str
+    title: str
+    description: str
+    robot_type: str
+    dof: int
+    fps: float
+    default_count: int
+    imported_count: int = 0
+
+
+class HfImportRequest(BaseModel):
+    repo: str = Field(..., min_length=3, max_length=160)
+    count: int = Field(default=2, ge=1, le=5)
+    robot_type: str | None = Field(default=None, max_length=64)
+    fps: float | None = Field(default=None, gt=0)
+
+
+class HfImportResponse(BaseModel):
+    repo: str
+    codebase_version: str
+    robot_type: str
+    imported_codes: list[str]
+    skipped_codes: list[str]
+    episode_ids: list[str]
+    primary_episode_id: str | None = None

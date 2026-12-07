@@ -1054,6 +1054,21 @@ export const apiClient = {
       token,
     );
   },
+
+  fetchHfPresets(token: string): Promise<ApiHfDatasetPreset[]> {
+    return requestJson('/api/v1/uploads/hf-presets', {}, token);
+  },
+
+  importHfDataset(
+    token: string,
+    body: { repo: string; count?: number; robot_type?: string; fps?: number },
+  ): Promise<ApiHfImportResponse> {
+    return requestJson(
+      '/api/v1/uploads/import-huggingface',
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
 };
 
 export interface ApiAuthQuota {
@@ -1132,4 +1147,25 @@ export interface ApiBatchTransitionResponse {
     to_status: QAStatus | null;
     error: string | null;
   }>;
+}
+
+export interface ApiHfDatasetPreset {
+  repo: string;
+  title: string;
+  description: string;
+  robot_type: string;
+  dof: number;
+  fps: number;
+  default_count: number;
+  imported_count: number;
+}
+
+export interface ApiHfImportResponse {
+  repo: string;
+  codebase_version: string;
+  robot_type: string;
+  imported_codes: string[];
+  skipped_codes: string[];
+  episode_ids: string[];
+  primary_episode_id: string | null;
 }

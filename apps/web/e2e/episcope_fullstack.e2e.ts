@@ -160,14 +160,21 @@ test.describe('EpiScope 2.1 — Full-Stack Browser E2E Suite', () => {
     expect(errors).toEqual([]);
   });
 
-  test('5. Filter ALOHA 14-DoF Bimanual Dataset -> Load 3D URDF & Real Range Video', async ({
+  test('5. HuggingFace Open Datasets Tab + ALOHA 14-DoF Bimanual 3D URDF & Real Range Video', async ({
     page,
   }) => {
     const errors = await attachErrorCollector(page);
     await page.goto('/');
     await expect(page.getByRole('button', { name: '在线云端' })).toBeVisible();
 
-    // Filter dataset dropdown to ALOHA 14-DoF dataset (present both in seed & HF imports)
+    // 5a. Open Data Source -> HuggingFace Open Datasets tab and verify curated LeRobot presets load
+    await page.getByRole('button', { name: '打开数据源' }).click();
+    await page.getByRole('button', { name: /开源数据集/ }).click();
+    await expect(page.getByText('ALOHA 双臂精密插孔（人工遥操）')).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByText('lerobot/pusht')).toBeVisible();
+    await page.locator('.fixed button').filter({ has: page.locator('svg.lucide-x') }).first().click();
+
+    // 5b. Filter dataset dropdown to ALOHA 14-DoF dataset (present both in seed & HF imports)
     const datasetSelect = page.locator('select').filter({ hasText: /全部数据集/ }).first();
     await expect(datasetSelect).toBeVisible();
     await datasetSelect.selectOption('aloha/bimanual_towel_fold');
@@ -175,7 +182,11 @@ test.describe('EpiScope 2.1 — Full-Stack Browser E2E Suite', () => {
     // Click flagship ALOHA 14-DoF episode EP-2026-0009 (carries real MP4 videos + 14-DoF URDF)
     await page.getByRole('button', { name: /EP-2026-0009/ }).click();
 
-    // Verify real <video> mounts and 3D canvas stays healthy with zero errors
+    // Verify compact 14-DoF arm group pills + real <video> + 3D canvas with zero errors
+    await expect(page.getByRole('button', { name: '左臂', exact: true })).toBeVisible({
+      timeout: 8_000,
+    });
+    await expect(page.getByRole('button', { name: '右臂', exact: true })).toBeVisible();
     await expect(page.locator('video').first()).toBeVisible({ timeout: 10_000 });
     const canvas = page.locator('canvas').first();
     await expect(canvas).toBeVisible();

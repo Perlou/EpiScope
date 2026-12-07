@@ -29,6 +29,7 @@ export function Viewport3DPanel() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SceneEngine | null>(null);
 
+  const activeMeta = useEpisodeStore((s) => s.activeMeta);
   const bufferVersion = useEpisodeStore((s) => s.bufferVersion);
   const showEefTrail = useEpisodeStore((s) => s.showEefTrail);
   const setShowEefTrail = useEpisodeStore((s) => s.setShowEefTrail);
@@ -53,6 +54,18 @@ export function Viewport3DPanel() {
   });
   const [urdfStatus, setUrdfStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [robotOverride, setRobotOverride] = useState<'' | 'panda' | 'aloha'>('');
+
+  // Auto-reset manual robot override when switching episodes so ALOHA/Franka always auto-match
+  useEffect(() => {
+    setRobotOverride('');
+  }, [activeMeta?.episodeId]);
+
+  const detectedRobotLabel =
+    activeMeta?.urdfUrl?.includes('aloha') ||
+    activeMeta?.robotType?.toLowerCase().includes('aloha') ||
+    (activeMeta?.jointNames?.length ?? 0) >= 12
+      ? 'ALOHA 14-DoF'
+      : 'Franka 7-DOF';
 
   useEffect(() => {
     const el = containerRef.current;
@@ -161,18 +174,15 @@ export function Viewport3DPanel() {
       {/* Top-left floating Foxglove/Rerun precision HUD pill */}
       <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
         <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-surface-900/85 backdrop-blur-md border border-surface-700 rounded px-2 py-1 text-[11px] shadow-lg shadow-black/40">
-          <span className="font-mono text-[10px] text-violet-300 pr-2 border-r border-surface-700">
-            Z-up → Y-up
-          </span>
           <select
             value={robotOverride}
             onChange={(e) => setRobotOverride(e.target.value as '' | 'panda' | 'aloha')}
             title="切换内置 3D 机器人运动学 URDF 模型"
             className="bg-surface-850 border border-surface-700 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-200 focus:outline-none focus:border-violet-500"
           >
-            <option value="">默认 URDF</option>
+            <option value="">自动 · {detectedRobotLabel}</option>
             <option value="panda">Franka Panda 7-DOF</option>
-            <option value="aloha">ALOHA 双臂协同台</option>
+            <option value="aloha">ALOHA 14-DoF 双臂</option>
           </select>
           <div className="flex items-center gap-0.5 pl-0.5 pr-1 border-r border-surface-700">
             {PRESETS.map((p) => (

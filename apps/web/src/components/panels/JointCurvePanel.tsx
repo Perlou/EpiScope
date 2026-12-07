@@ -9,6 +9,35 @@ import { useThemeStore } from '@/store/useThemeStore';
 
 const EXPR_PRESETS = ['vel(obs[2])', 'act[4] - obs[4]', 'abs(act[2] - obs[2])'];
 
+const ALOHA_SHORT_LABELS: Record<string, string> = {
+  left_waist: 'L腰',
+  left_shoulder: 'L肩',
+  left_elbow: 'L肘',
+  left_forearm_roll: 'L臂',
+  left_wrist_angle: 'L腕',
+  left_wrist_rotate: 'L旋',
+  left_gripper: 'L爪',
+  right_waist: 'R腰',
+  right_shoulder: 'R肩',
+  right_elbow: 'R肘',
+  right_forearm_roll: 'R臂',
+  right_wrist_angle: 'R腕',
+  right_wrist_rotate: 'R旋',
+  right_gripper: 'R爪',
+};
+
+export function formatCompactJointLabel(name: string, index: number): string {
+  const lower = name.toLowerCase();
+  if (ALOHA_SHORT_LABELS[lower]) return ALOHA_SHORT_LABELS[lower];
+  if (lower === 'panda_finger_joint1' || lower === 'gripper') return '夹爪';
+  const pandaMatch = lower.match(/^panda_joint(\d+)$/);
+  if (pandaMatch) return `J${pandaMatch[1]}`;
+  const genericMatch = lower.match(/^joint[_-]?(\d+)$/);
+  if (genericMatch) return `J${Number(genericMatch[1]) + 1}`;
+  if (name.length <= 6) return name;
+  return `J${index + 1}`;
+}
+
 export function JointCurvePanel() {
   const plotContainerRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<PlotController | null>(null);
@@ -28,6 +57,7 @@ export function JointCurvePanel() {
   const removeCustomExpression = useStudioStore((s) => s.removeCustomExpression);
   const theme = useThemeStore((s) => s.theme);
 
+  const [showExprBar, setShowExprBar] = useState(false);
   const [exprInput, setExprInput] = useState('');
   const [exprError, setExprError] = useState<string | null>(null);
 
@@ -108,25 +138,54 @@ export function JointCurvePanel() {
   };
 
   const jointNames = activeMeta?.jointNames ?? [];
+  const isBimanual = jointNames.length >= 12;
+  const exprBarVisible = showExprBar || customExpressions.length > 0;
 
   return (
     <div className="h-full w-full flex flex-col bg-[#0d0f13] overflow-hidden">
-      {/* Row 1: Joint selector + Mode buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border-b border-surface-700/80 bg-surface-850 text-[11px]">
+      {/* Row 1: Compact Joint Selector + Clean Mode Toggles */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1 border-b border-surface-700/80 bg-surface-850 text-[11px]">
         <div className="flex items-center gap-1 flex-wrap">
-          <span className="flex items-center gap-1 text-zinc-400 font-medium mr-1">
+          <span className="flex items-center gap-1 text-zinc-400 font-medium mr-0.5">
             <Activity className="w-3.5 h-3.5 text-violet-400" />
-            关节：
+            关节
           </span>
+          {isBimanual && (
+            <div className="inline-flex items-center rounded border border-surface-700 bg-surface-950 p-0.5 mr-1 text-[10px]">
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([1, 2, 8, 9])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="显示双臂核心肩肘关节"
+              >
+                精选
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([0, 1, 2, 3, 4, 5, 6])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="仅显示左臂 7 轴"
+              >
+                左臂
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([7, 8, 9, 10, 11, 12, 13])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="仅显示右臂 7 轴"
+              >
+                右臂
+              </button>
+            </div>
+          )}
           {jointNames.map((name, idx) => {
             const selected = selectedJointIndices.includes(idx);
-            const shortName = name
-              .replace('panda_joint', 'J')
-              .replace('panda_finger_joint1', '夹爪');
+            const shortName = formatCompactJointLabel(name, idx);
             return (
               <button
                 key={name}
                 type="button"
+                title={`${name}（索引 #${idx}）`}
                 onClick={() => toggleJointSelection(idx)}
                 className={`px-1.5 py-0.5 rounded font-mono text-[10px] border transition-colors ${
                   selected
@@ -140,7 +199,7 @@ export function JointCurvePanel() {
           })}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowAction(!showAction)}
@@ -151,7 +210,7 @@ export function JointCurvePanel() {
                 : 'bg-surface-900 text-zinc-400 border-surface-700 hover:text-zinc-200'
             }`}
           >
-            叠加指令 action
+            指令
           </button>
           <button
             type="button"
@@ -162,84 +221,97 @@ export function JointCurvePanel() {
                 : 'bg-surface-900 text-zinc-400 border-surface-700 hover:text-zinc-200'
             }`}
           >
-            跟踪误差 |a-q|
+            误差 |a-q|
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowExprBar((v) => !v)}
+            title="展开/收起自定义数学表达式曲线（vel / diff / abs）"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] border transition-colors ${
+              exprBarVisible
+                ? 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/40'
+                : 'bg-surface-900 text-zinc-400 border-surface-700 hover:text-zinc-200'
+            }`}
+          >
+            <FunctionSquare className="w-3 h-3" /> ƒ(x)
           </button>
           <button
             type="button"
             onClick={() => controllerRef.current?.resetZoom()}
-            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] bg-surface-900 text-zinc-300 border border-surface-700 hover:bg-surface-800 transition-colors"
+            title="重置时间轴缩放"
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] bg-surface-900 text-zinc-300 border border-surface-700 hover:bg-surface-800 transition-colors"
           >
-            <Maximize2 className="w-3 h-3" /> 重置缩放
+            <Maximize2 className="w-3 h-3" />
           </button>
         </div>
       </div>
 
-      {/* Row 2: Foxglove-style Custom Expression Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 border-b border-surface-700/60 bg-surface-950/60 text-[10.5px]">
-        <span className="inline-flex items-center gap-1 text-fuchsia-300 font-mono shrink-0">
-          <FunctionSquare className="w-3 h-3" /> 表达式:
-        </span>
-        <div className="flex items-center gap-1">
-          <input
-            type="text"
-            value={exprInput}
-            onChange={(e) => {
-              setExprInput(e.target.value);
-              if (exprError) setExprError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAddExpr();
-              }
-            }}
-            placeholder="例如 vel(obs[2]) 或 act[4]-obs[4]"
-            className="w-48 rounded bg-surface-900 border border-surface-700 px-2 py-0.5 font-mono text-[10.5px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-fuchsia-500"
-          />
-          <button
-            type="button"
-            onClick={() => handleAddExpr()}
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-500/40 text-fuchsia-200 font-mono"
-          >
-            <Plus className="w-3 h-3" /> 叠加
-          </button>
-        </div>
-
-        {/* Active custom expressions */}
-        {customExpressions.map((expr) => (
-          <span
-            key={expr}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/40 text-fuchsia-200 font-mono"
-          >
-            ƒ({expr})
+      {/* Row 2 (Collapsible): Foxglove-style Custom Expression Bar */}
+      {exprBarVisible && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 border-b border-surface-700/60 bg-surface-950/60 text-[10.5px]">
+          <span className="inline-flex items-center gap-1 text-fuchsia-300 font-mono shrink-0">
+            <FunctionSquare className="w-3 h-3" /> 表达式:
+          </span>
+          <div className="flex items-center gap-1">
+            <input
+              type="text"
+              value={exprInput}
+              onChange={(e) => {
+                setExprInput(e.target.value);
+                if (exprError) setExprError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddExpr();
+                }
+              }}
+              placeholder="例如 vel(obs[2]) 或 act[4]-obs[4]"
+              className="w-48 rounded bg-surface-900 border border-surface-700 px-2 py-0.5 font-mono text-[10.5px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-fuchsia-500"
+            />
             <button
               type="button"
-              onClick={() => removeCustomExpression(expr)}
-              className="hover:text-white"
+              onClick={() => handleAddExpr()}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-500/40 text-fuchsia-200 font-mono"
             >
-              <X className="w-2.5 h-2.5" />
+              <Plus className="w-3 h-3" /> 叠加
             </button>
-          </span>
-        ))}
-
-        {/* Quick presets when none active */}
-        {customExpressions.length === 0 && (
-          <div className="hidden xl:flex items-center gap-1 ml-auto">
-            {EXPR_PRESETS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => handleAddExpr(p)}
-                className="px-1.5 py-0.5 rounded bg-surface-900 hover:bg-surface-800 border border-surface-700 text-zinc-400 hover:text-fuchsia-300 font-mono text-[9.5px]"
-              >
-                + {p}
-              </button>
-            ))}
           </div>
-        )}
 
-        {exprError && <span className="text-rose-400 font-mono text-[10px]">{exprError}</span>}
-      </div>
+          {customExpressions.map((expr) => (
+            <span
+              key={expr}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/40 text-fuchsia-200 font-mono"
+            >
+              ƒ({expr})
+              <button
+                type="button"
+                onClick={() => removeCustomExpression(expr)}
+                className="hover:text-white"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          ))}
+
+          {customExpressions.length === 0 && (
+            <div className="hidden xl:flex items-center gap-1 ml-auto">
+              {EXPR_PRESETS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => handleAddExpr(p)}
+                  className="px-1.5 py-0.5 rounded bg-surface-900 hover:bg-surface-800 border border-surface-700 text-zinc-400 hover:text-fuchsia-300 font-mono text-[9.5px]"
+                >
+                  + {p}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {exprError && <span className="text-rose-400 font-mono text-[10px]">{exprError}</span>}
+        </div>
+      )}
 
       {/* uPlot Mount Container */}
       <div ref={plotContainerRef} className="flex-1 min-h-0 w-full px-1.5 pt-1 relative" />

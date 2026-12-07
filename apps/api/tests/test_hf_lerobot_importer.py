@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import json
 from io import BytesIO
+from typing import Any
 
+import httpx
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
+from app.services import hf_import_service
 from scripts.ingest_lerobot import parse_lerobot_meta, split_v3_parquet_episodes
 
 
@@ -82,3 +87,123 @@ def test_split_v3_packed_parquet_rezeros_timestamps_and_tracks_video_offsets() -
     assert t1.num_rows == 10
     # Episode 1 timestamps must be re-zeroed to 0.0
     assert abs(float(t1["timestamp"][0].as_py())) < 1e-6
+
+
+@pytest.mark.asyncio
+async def test_hf_presets_and_api_import_endpoint(
+    test_ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = test_ctx["client"]
+    admin_headers = {"Authorization": f"Bearer {test_ctx['tokens']['admin']}"}
+
+    # 1. Fetch curated HuggingFace presets
+    presets_resp = await client.get("/api/v1/uploads/hf-presets", headers=admin_headers)
+    assert presets_resp.status_code == 200
+    presets = presets_resp.json()
+    assert len(presets) >= 4
+    assert any(p["repo"] == "lerobot/aloha_sim_insertion_human" for p in presets)
+
+    # 2. Invalid repo slug rejected with 400
+    bad_resp = await client.post(
+        "/api/v1/uploads/import-huggingface",
+        json={"repo": "../evil/path", "count": 1},
+        headers=admin_headers,
+    )
+    assert bad_resp.status_code == 400
+
+    # 3. Build mocked HuggingFace LeRobot v3.0 HTTP server (meta/info.json + packed 2-ep Parquet)
+    ep_indices = [0] * 12 + [1] * 12
+    timestamps = [i / 50.0 for i in range(12)] + [5.0 + i / 50.0 for i in range(12)]
+    states = [[0.01 * i] * 14 for i in range(24)]
+    actions = [[0.01 * i + 0.02] * 14 for i in range(24)]
+    tbl = pa.table(
+        {
+            "episode_index": pa.array(ep_indices, type=pa.int64()),
+            "frame_index": pa.array(list(range(12)) * 2, type=pa.int64()),
+            "timestamp": pa.array(np.asarray(timestamps, dtype=np.float32), type=pa.float32()),
+            "observation.state": pa.array(states, type=pa.list_(pa.float32())),
+            "action": pa.array(actions, type=pa.list_(pa.float32())),
+        }
+    )
+    pq_buf = BytesIO()
+    pq.write_table(tbl, pq_buf)
+    packed_bytes = pq_buf.getvalue()
+
+    info_json = {
+        "codebase_version": "v3.0",
+        "robot_type": "aloha",
+        "fps": 50,
+        "chunks_size": 1000,
+        "data_path": "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
+        "video_path": "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4",
+        "features": {
+            "observation.state": {
+                "dtype": "float32",
+                "shape": [14],
+                "names": [
+                    "left_waist",
+                    "left_shoulder",
+                    "left_elbow",
+                    "left_forearm_roll",
+                    "left_wrist_angle",
+                    "left_wrist_rotate",
+                    "left_gripper",
+                    "right_waist",
+                    "right_shoulder",
+                    "right_elbow",
+                    "right_forearm_roll",
+                    "right_wrist_angle",
+                    "right_wrist_rotate",
+                    "right_gripper",
+                ],
+            }
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("meta/info.json"):
+            return httpx.Response(200, content=json.dumps(info_json).encode("utf-8"))
+        if url.endswith("meta/tasks.jsonl"):
+            return httpx.Response(200, content=b'{"task": "bimanual insertion mock"}\n')
+        if url.endswith("data/chunk-000/file-000.parquet"):
+            return httpx.Response(200, content=packed_bytes)
+        return httpx.Response(404)
+
+    mock_transport = httpx.MockTransport(handler)
+    orig_import = hf_import_service.import_hf_dataset
+
+    async def patched_import(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        kwargs["transport"] = mock_transport
+        return await orig_import(*args, **kwargs)
+
+    monkeypatch.setattr(hf_import_service, "import_hf_dataset", patched_import)
+
+    # First import -> 2 new ALOHA 14-DoF episodes
+    imp_resp = await client.post(
+        "/api/v1/uploads/import-huggingface",
+        json={"repo": "lerobot/aloha_sim_insertion_human", "count": 2},
+        headers=admin_headers,
+    )
+    assert imp_resp.status_code == 200, imp_resp.text
+    payload = imp_resp.json()
+    assert payload["codebase_version"] == "v3.0"
+    assert payload["robot_type"] == "aloha_bimanual"
+    assert len(payload["imported_codes"]) == 2
+    assert payload["skipped_codes"] == []
+    assert payload["primary_episode_id"] is not None
+
+    # Presets now reflect live imported_count == 2 for this org
+    presets_after = (await client.get("/api/v1/uploads/hf-presets", headers=admin_headers)).json()
+    aloha_preset = next(p for p in presets_after if p["repo"] == "lerobot/aloha_sim_insertion_human")
+    assert aloha_preset["imported_count"] == 2
+
+    # Second import -> idempotently skipped with 0 duplicates
+    imp_again = await client.post(
+        "/api/v1/uploads/import-huggingface",
+        json={"repo": "lerobot/aloha_sim_insertion_human", "count": 2},
+        headers=admin_headers,
+    )
+    assert imp_again.status_code == 200
+    assert imp_again.json()["imported_codes"] == []
+    assert len(imp_again.json()["skipped_codes"]) == 2

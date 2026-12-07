@@ -4,6 +4,7 @@ import { FoxgloveLiveClient } from '@/core/FoxgloveLiveClient';
 import { LiveMcapRecorder } from '@/core/LiveMcapRecorder';
 import { parseMcapBytes } from '@/core/McapParser';
 import { resolveJointBindingNames } from '@/core/UrdfRig';
+import { formatCompactJointLabel } from '@/components/panels/JointCurvePanel';
 import {
   decodeRos2CompressedImage,
   decodeRos2JointState,
@@ -324,5 +325,15 @@ describe('Track A — ROS 2 CDR Binary Codec & MCAP PointCloud2', () => {
     // Generic dataset joint_0..3 positional fallback onto Panda URDF
     const generic = resolveJointBindingNames(['joint_0', 'joint_1', 'joint_2', 'joint_3'], panda8);
     expect(generic).toEqual(['panda_joint1', 'panda_joint2', 'panda_joint3', 'panda_joint4']);
+  });
+
+  it('formats compact joint labels cleanly for 14-DoF ALOHA, Panda 7-DOF, and generic joints', () => {
+    expect(formatCompactJointLabel('left_waist', 0)).toBe('L腰');
+    expect(formatCompactJointLabel('left_gripper', 6)).toBe('L爪');
+    expect(formatCompactJointLabel('right_elbow', 9)).toBe('R肘');
+    expect(formatCompactJointLabel('right_gripper', 13)).toBe('R爪');
+    expect(formatCompactJointLabel('panda_joint3', 2)).toBe('J3');
+    expect(formatCompactJointLabel('panda_finger_joint1', 7)).toBe('夹爪');
+    expect(formatCompactJointLabel('joint_0', 0)).toBe('J1');
   });
 });

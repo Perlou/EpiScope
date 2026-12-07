@@ -9,6 +9,9 @@ from app.core.security import get_current_user, require_roles
 from app.models.upload import IngestJob, UploadSession
 from app.models.user import User, UserRole
 from app.schemas.pipeline import (
+    HfDatasetPresetOut,
+    HfImportRequest,
+    HfImportResponse,
     IngestJobOut,
     MultipartCompleteResponse,
     MultipartInitRequest,
@@ -16,7 +19,7 @@ from app.schemas.pipeline import (
     MultipartPartResponse,
     UploadSessionOut,
 )
-from app.services import quota_service, upload_service
+from app.services import hf_import_service, quota_service, upload_service
 
 router = APIRouter(tags=["Uploads & Async Ingest"])
 
@@ -139,3 +142,36 @@ async def get_ingest_job(
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="入湖任务不存在")
     return IngestJobOut.model_validate(job)
+
+
+@router.get("/uploads/hf-presets", response_model=list[HfDatasetPresetOut])
+async def get_hf_dataset_presets(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    actor: Annotated[User, Depends(get_current_user)],
+) -> list[HfDatasetPresetOut]:
+    rows = await hf_import_service.list_hf_presets(db, actor)
+    return [HfDatasetPresetOut(**r) for r in rows]
+
+
+@router.post("/uploads/import-huggingface", response_model=HfImportResponse)
+async def import_huggingface_dataset(
+    body: HfImportRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    actor: Annotated[
+        User,
+        Depends(
+            require_roles(
+                UserRole.ADMIN, UserRole.ALGORITHM, UserRole.REVIEWER, scope="ingest:write"
+            )
+        ),
+    ],
+) -> HfImportResponse:
+    result = await hf_import_service.import_hf_dataset(
+        db,
+        actor,
+        body.repo,
+        count=body.count,
+        robot_type_override=body.robot_type,
+        fps_override=body.fps,
+    )
+    return HfImportResponse(**result)
