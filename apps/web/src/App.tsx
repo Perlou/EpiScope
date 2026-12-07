@@ -45,6 +45,11 @@ const VisualSearchModal = lazy(() =>
     default: m.VisualSearchModal,
   })),
 );
+const QaAnalyticsModal = lazy(() =>
+  import('@/components/overlays/QaAnalyticsModal').then((m) => ({
+    default: m.QaAnalyticsModal,
+  })),
+);
 
 export function App() {
   const bootstrapAuth = useAuthStore((s) => s.bootstrapAuth);
@@ -71,6 +76,7 @@ export function App() {
   const [showDatasetsModal, setShowDatasetsModal] = useState(false);
   const [showEnterpriseModal, setShowEnterpriseModal] = useState(false);
   const [showVisualSearchModal, setShowVisualSearchModal] = useState(false);
+  const [showQaAnalyticsModal, setShowQaAnalyticsModal] = useState(false);
 
   useEffect(() => {
     setApiLatencyListener(recordApiLatency);
@@ -188,6 +194,7 @@ export function App() {
         onOpenDatasetsModal={() => setShowDatasetsModal(true)}
         onOpenEnterpriseModal={() => setShowEnterpriseModal(true)}
         onOpenVisualSearchModal={() => setShowVisualSearchModal(true)}
+        onOpenQaAnalyticsModal={() => setShowQaAnalyticsModal(true)}
         onOpenLanding={() => setShowLanding(true)}
       />
       <DockWorkspace />
@@ -215,6 +222,12 @@ export function App() {
           <VisualSearchModal
             open={showVisualSearchModal}
             onClose={() => setShowVisualSearchModal(false)}
+          />
+        )}
+        {showQaAnalyticsModal && (
+          <QaAnalyticsModal
+            open={showQaAnalyticsModal}
+            onClose={() => setShowQaAnalyticsModal(false)}
           />
         )}
         {showObservabilityModal && <ObservabilityModal />}

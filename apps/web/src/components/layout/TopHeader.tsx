@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   Box,
   Building2,
   ChevronDown,
@@ -51,6 +52,7 @@ interface TopHeaderProps {
   onOpenDatasetsModal?: () => void;
   onOpenEnterpriseModal?: () => void;
   onOpenVisualSearchModal?: () => void;
+  onOpenQaAnalyticsModal?: () => void;
   onOpenLanding?: () => void;
 }
 
@@ -59,6 +61,7 @@ export function TopHeader({
   onOpenDatasetsModal,
   onOpenEnterpriseModal,
   onOpenVisualSearchModal,
+  onOpenQaAnalyticsModal,
   onOpenLanding,
 }: TopHeaderProps) {
   const activeMeta = useEpisodeStore((s) => s.activeMeta);
@@ -196,6 +199,20 @@ export function TopHeader({
         >
           <Search className="w-3 h-3 text-fuchsia-400" />
           <span>AI 搜帧</span>
+        </button>
+
+        {/* v2.1: QA Operational Analytics Dashboard */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu('none');
+            onOpenQaAnalyticsModal?.();
+          }}
+          className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-850 hover:bg-surface-800 border border-surface-700 text-[11px] text-zinc-200 transition-colors shrink-0"
+          title="打开组织级质检良品率、高频异常分布与数据集 RMSE 统计看板"
+        >
+          <BarChart3 className="w-3 h-3 text-emerald-400" />
+          <span>质检看板</span>
         </button>
 
         {/* + Add Panel Dropdown */}

@@ -4,11 +4,14 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_current_user, require_roles
+from app.core.security import get_current_user, require_roles, resolve_tenant_scope
 from app.models.user import User, UserRole
 from app.schemas.episode import EpisodeOut
 from app.schemas.qa import (
     AuditLogOut,
+    BatchStatusTransitionRequest,
+    BatchTransitionResponse,
+    QAAnalyticsResponse,
     QAAnnotationCreate,
     QAAnnotationOut,
     QAAnnotationPatch,
@@ -83,3 +86,32 @@ async def get_audit_logs(
         item.actor_username = username
         out.append(item)
     return out
+
+
+@router.get("/qa/analytics", response_model=QAAnalyticsResponse)
+async def get_qa_analytics(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> QAAnalyticsResponse:
+    org_id, include_legacy = await resolve_tenant_scope(db, current_user)
+    return await qa_service.get_qa_analytics(
+        db, org_id=org_id, include_legacy=include_legacy
+    )
+
+
+@router.post("/qa/batch-transition", response_model=BatchTransitionResponse)
+async def batch_transition_qa_status(
+    body: BatchStatusTransitionRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    actor: Annotated[
+        User, Depends(require_roles(UserRole.ADMIN, UserRole.REVIEWER, scope="qa:write"))
+    ],
+) -> BatchTransitionResponse:
+    org_id, include_legacy = await resolve_tenant_scope(db, actor)
+    return await qa_service.batch_transition_episodes(
+        db,
+        body,
+        actor,
+        org_id=org_id,
+        include_legacy=include_legacy,
+    )

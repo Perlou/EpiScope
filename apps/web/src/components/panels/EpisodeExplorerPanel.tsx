@@ -1,12 +1,17 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CheckSquare,
   Clock,
   Cpu,
   Database,
   Download,
   Search,
   ShieldAlert,
+  Sparkles,
+  Square,
+  XCircle,
 } from 'lucide-react';
 import { masterClock } from '@/core/MasterClock';
 import { apiClient, type QAStatus } from '@/services/apiClient';
@@ -67,6 +72,7 @@ const CATEGORY_META: Record<string, { label: string; cls: string }> = {
 export function EpisodeExplorerPanel() {
   const mode = useAuthStore((s) => s.mode);
   const token = useAuthStore((s) => s.token);
+  const user = useAuthStore((s) => s.user);
 
   const catalog = useEpisodeStore((s) => s.catalog);
   const filters = useEpisodeStore((s) => s.filters);
@@ -75,6 +81,71 @@ export function EpisodeExplorerPanel() {
   const loading = useEpisodeStore((s) => s.loading);
   const setFilters = useEpisodeStore((s) => s.setFilters);
   const loadEpisodeById = useEpisodeStore((s) => s.loadEpisodeById);
+  const refreshCatalog = useEpisodeStore((s) => s.refreshCatalog);
+
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
+
+  const canBatchQA =
+    mode === 'api' && Boolean(token) && (user?.role === 'admin' || user?.role === 'reviewer');
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === catalog.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(catalog.map((c) => c.id));
+    }
+  };
+
+  const handleBatchTransition = async (targetStatus: 'approved' | 'rejected') => {
+    if (!token || selectedIds.length === 0) return;
+    setBatchBusy(true);
+    setBatchFeedback(null);
+    try {
+      const res = await apiClient.batchTransitionQa(token, {
+        episode_ids: selectedIds,
+        target_status: targetStatus,
+        reason:
+          targetStatus === 'approved' ? '批量质检复核通过' : '批量质检复核驳回（待重新采集）',
+        rejection_tags: targetStatus === 'rejected' ? ['batch_rejected'] : [],
+        auto_claim_pending: true,
+      });
+      setBatchFeedback(
+        `批量${targetStatus === 'approved' ? '通过' : '驳回'}完成：成功 ${res.succeeded}/${res.requested}` +
+          (res.failed > 0 ? `，失败 ${res.failed}` : ''),
+      );
+      setSelectedIds([]);
+      await refreshCatalog();
+    } catch (err) {
+      setBatchFeedback(err instanceof Error ? err.message : '批量操作失败');
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchVlmQa = async () => {
+    if (!token || selectedIds.length === 0) return;
+    setBatchBusy(true);
+    setBatchFeedback(null);
+    let ok = 0;
+    for (const epId of selectedIds) {
+      try {
+        await apiClient.runVlmQa(token, epId);
+        ok += 1;
+      } catch {
+        // continue batch
+      }
+    }
+    setBatchFeedback(`已为 ${ok}/${selectedIds.length} 条轨迹完成 VLM 视觉语义质检`);
+    setBatchBusy(false);
+    setSelectedIds([]);
+  };
 
   const handleJumpAnomaly = (ann: PrecheckAnomaly) => {
     masterClock.pause();
@@ -109,14 +180,34 @@ export function EpisodeExplorerPanel() {
             轨迹列表（{catalog.length}）
           </span>
           {mode === 'api' && (
-            <button
-              type="button"
-              onClick={() => void handleExportManifest()}
-              title="导出已通过审核的训练子集 Manifest JSON"
-              className="inline-flex items-center gap-1 text-[10px] text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-1.5 py-0.5 rounded transition-colors"
-            >
-              <Download className="w-3 h-3" /> 导出训练清单
-            </button>
+            <div className="flex items-center gap-1">
+              {canBatchQA && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchMode((v) => !v);
+                    setSelectedIds([]);
+                    setBatchFeedback(null);
+                  }}
+                  className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border transition-colors ${
+                    batchMode
+                      ? 'text-violet-200 bg-violet-500/20 border-violet-500/45'
+                      : 'text-zinc-300 bg-surface-900 hover:bg-surface-800 border-surface-700'
+                  }`}
+                  title="开启批量勾选：一键批量审批、驳回或派发 VLM 质检"
+                >
+                  <CheckSquare className="w-3 h-3" /> {batchMode ? '退出批量' : '批量质检'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleExportManifest()}
+                title="导出已通过审核的训练子集 Manifest JSON"
+                className="inline-flex items-center gap-1 text-[10px] text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-1.5 py-0.5 rounded transition-colors"
+              >
+                <Download className="w-3 h-3" /> 导出清单
+              </button>
+            </div>
           )}
         </div>
 
@@ -158,24 +249,88 @@ export function EpisodeExplorerPanel() {
           </div>
         </div>
 
+        {batchMode && canBatchQA && (
+          <div className="px-2 py-1.5 bg-violet-500/10 border-b border-violet-500/30 space-y-1.5 text-[10.5px]">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="inline-flex items-center gap-1 text-violet-200 hover:text-white"
+              >
+                {selectedIds.length === catalog.length && catalog.length > 0 ? (
+                  <CheckSquare className="w-3 h-3" />
+                ) : (
+                  <Square className="w-3 h-3" />
+                )}
+                全选（已选 {selectedIds.length}）
+              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={batchBusy || selectedIds.length === 0}
+                  onClick={() => void handleBatchTransition('approved')}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white"
+                >
+                  <CheckCircle2 className="w-2.5 h-2.5" /> 通过
+                </button>
+                <button
+                  type="button"
+                  disabled={batchBusy || selectedIds.length === 0}
+                  onClick={() => void handleBatchTransition('rejected')}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white"
+                >
+                  <XCircle className="w-2.5 h-2.5" /> 驳回
+                </button>
+                <button
+                  type="button"
+                  disabled={batchBusy || selectedIds.length === 0}
+                  onClick={() => void handleBatchVlmQa()}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 text-white"
+                  title="为选中轨迹批量运行 VLM 2x2 拼图视觉质检"
+                >
+                  <Sparkles className="w-2.5 h-2.5" /> VLM
+                </button>
+              </div>
+            </div>
+            {batchFeedback && (
+              <div className="text-[10px] text-emerald-300 font-mono">{batchFeedback}</div>
+            )}
+          </div>
+        )}
+
         <div className="p-1.5 space-y-1 max-h-48 overflow-y-auto">
           {catalog.map((ep) => {
             const active = ep.id === activeEpisodeId;
+            const checked = selectedIds.includes(ep.id);
             const st = STATUS_META[ep.qaStatus] ?? STATUS_META.pending;
             return (
               <button
                 key={ep.id}
                 type="button"
                 disabled={loading}
-                onClick={() => void loadEpisodeById(ep.id)}
+                onClick={() => {
+                  if (batchMode) {
+                    toggleSelect(ep.id);
+                  } else {
+                    void loadEpisodeById(ep.id);
+                  }
+                }}
                 className={`w-full text-left px-2 py-1.5 rounded border transition-colors ${
-                  active
-                    ? 'bg-violet-500/12 border-violet-500/50 text-zinc-100'
-                    : 'bg-surface-900 border-transparent hover:bg-surface-800/80 hover:border-surface-700 text-zinc-300'
+                  checked && batchMode
+                    ? 'bg-violet-500/18 border-violet-500/60 text-zinc-100'
+                    : active
+                      ? 'bg-violet-500/12 border-violet-500/50 text-zinc-100'
+                      : 'bg-surface-900 border-transparent hover:bg-surface-800/80 hover:border-surface-700 text-zinc-300'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-mono text-[11.5px] font-semibold tracking-tight">
+                  <span className="font-mono text-[11.5px] font-semibold tracking-tight inline-flex items-center gap-1.5">
+                    {batchMode &&
+                      (checked ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                      ))}
                     {ep.episodeCode}
                   </span>
                   <span

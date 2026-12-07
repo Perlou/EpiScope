@@ -1,4 +1,4 @@
-"""Command-line interface for EpiScope 2.0 (`episcope upload | pull | search | versions`)."""
+"""Command-line interface for EpiScope 2.1 (`episcope convert | upload | pull | search | versions`)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 
 from episcope.client import EpiScopeClient
+from episcope.converter import convert_to_parquet
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +29,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_conv = sub.add_parser(
+        "convert",
+        help="Convert ROS 2 .mcap / ALOHA .hdf5 / .npz to canonical LeRobot v2 Parquet (optional --upload)",
+    )
+    p_conv.add_argument("path", help="Source .mcap / .hdf5 / .h5 / .npz file path")
+    p_conv.add_argument("--out", default=None, help="Output .parquet path (default: <stem>.parquet)")
+    p_conv.add_argument("--fps", type=float, default=None, help="Override FPS")
+    p_conv.add_argument("--upload", action="store_true", help="Upload converted Parquet to EpiScope immediately")
+    p_conv.add_argument("--episode-code", default=None, help="Episode code when --upload is set")
+    p_conv.add_argument("--dataset", default="cli/converted", help="Target dataset name when --upload is set")
+    p_conv.add_argument("--robot", default="franka_panda", help="Robot type when --upload is set")
+    p_conv.add_argument("--task", default="多格式转换自动入湖轨迹", help="Task description when --upload is set")
 
     p_up = sub.add_parser("upload", help="Multipart upload a Parquet recording & run async ingest")
     p_up.add_argument("path", help="Local .parquet file path")
@@ -51,6 +65,23 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "convert":
+        conv = convert_to_parquet(args.path, args.out, fps=args.fps)
+        out_payload: dict[str, object] = {"conversion": conv.to_dict()}
+        if args.upload:
+            with EpiScopeClient(args.base_url, token=args.api_key or None) as client:
+                job = client.upload_episode_parquet(
+                    conv.output_path,
+                    episode_code=args.episode_code,
+                    dataset_name=args.dataset,
+                    robot_type=args.robot,
+                    task_name=args.task,
+                    fps=conv.fps,
+                )
+                out_payload["ingest_job"] = job
+        print(json.dumps(out_payload, ensure_ascii=False, indent=2))
+        return 0
 
     client = EpiScopeClient(args.base_url, token=args.api_key or None)
     try:

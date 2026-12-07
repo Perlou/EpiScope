@@ -1,12 +1,25 @@
+from collections import defaultdict
+
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
 from app.models.episode import Episode, QAStatus
-from app.models.qa_annotation import QAAnnotation, QASource
+from app.models.qa_annotation import QAAnnotation, QASeverity, QASource
 from app.models.user import User, UserRole
-from app.schemas.qa import QAAnnotationCreate, QAAnnotationPatch, StatusTransitionRequest
+from app.schemas.qa import (
+    AnomalyCategoryStat,
+    BatchStatusTransitionRequest,
+    BatchTransitionItemResult,
+    BatchTransitionResponse,
+    GroupQAStat,
+    QAAnalyticsResponse,
+    QAAnnotationCreate,
+    QAAnnotationPatch,
+    RecentQADecisionOut,
+    StatusTransitionRequest,
+)
 
 ALLOWED_TRANSITIONS: dict[QAStatus, dict[QAStatus, set[UserRole]]] = {
     QAStatus.PENDING: {
@@ -187,3 +200,251 @@ async def list_audit_logs(db: AsyncSession, episode_id: str) -> list[tuple[Audit
     )
     res = await db.execute(stmt)
     return list(res.all())
+
+
+def _tenant_episode_filter(org_id: str | None, include_legacy: bool):
+    if org_id is None:
+        return None
+    if include_legacy:
+        return or_(Episode.org_id == org_id, Episode.org_id.is_(None))
+    return Episode.org_id == org_id
+
+
+async def batch_transition_episodes(
+    db: AsyncSession,
+    req: BatchStatusTransitionRequest,
+    actor: User,
+    *,
+    org_id: str | None = None,
+    include_legacy: bool = True,
+) -> BatchTransitionResponse:
+    """Batch-transitions multiple tenant-scoped episodes with full audit logging."""
+    unique_ids = list(dict.fromkeys(req.episode_ids))
+    results: list[BatchTransitionItemResult] = []
+    succeeded = 0
+    failed = 0
+
+    for ep_id in unique_ids:
+        stmt = select(Episode).where(Episode.id == ep_id)
+        tenant_clause = _tenant_episode_filter(org_id, include_legacy)
+        if tenant_clause is not None:
+            stmt = stmt.where(tenant_clause)
+        ep = (await db.execute(stmt)).scalar_one_or_none()
+        if ep is None:
+            failed += 1
+            results.append(
+                BatchTransitionItemResult(
+                    episode_id=ep_id,
+                    ok=False,
+                    error="轨迹不存在或无权跨租户操作",
+                )
+            )
+            continue
+
+        orig_status = ep.qa_status
+        try:
+            # Smart 1-click batch UX: auto-claim pending -> in_review before approve/reject
+            if (
+                req.auto_claim_pending
+                and ep.qa_status == QAStatus.PENDING
+                and req.target_status in (QAStatus.APPROVED, QAStatus.REJECTED)
+            ):
+                await transition_episode_status(
+                    db,
+                    ep.id,
+                    StatusTransitionRequest(
+                        target_status=QAStatus.IN_REVIEW,
+                        expected_current_status=QAStatus.PENDING,
+                        reason="批量质检自动认领",
+                    ),
+                    actor,
+                )
+
+            if ep.qa_status == req.target_status:
+                succeeded += 1
+                results.append(
+                    BatchTransitionItemResult(
+                        episode_id=ep.id,
+                        episode_code=ep.episode_code,
+                        ok=True,
+                        from_status=orig_status,
+                        to_status=ep.qa_status,
+                    )
+                )
+                continue
+
+            updated = await transition_episode_status(
+                db,
+                ep.id,
+                StatusTransitionRequest(
+                    target_status=req.target_status,
+                    reason=req.reason,
+                    rejection_tags=req.rejection_tags,
+                ),
+                actor,
+            )
+            succeeded += 1
+            results.append(
+                BatchTransitionItemResult(
+                    episode_id=updated.id,
+                    episode_code=updated.episode_code,
+                    ok=True,
+                    from_status=orig_status,
+                    to_status=updated.qa_status,
+                )
+            )
+        except HTTPException as exc:
+            failed += 1
+            results.append(
+                BatchTransitionItemResult(
+                    episode_id=ep.id,
+                    episode_code=ep.episode_code,
+                    ok=False,
+                    from_status=orig_status,
+                    error=str(exc.detail),
+                )
+            )
+
+    return BatchTransitionResponse(
+        requested=len(unique_ids),
+        succeeded=succeeded,
+        failed=failed,
+        results=results,
+    )
+
+
+def _aggregate_group_stats(
+    episodes: list[Episode], key_fn
+) -> list[GroupQAStat]:
+    buckets: dict[str, list[Episode]] = defaultdict(list)
+    for ep in episodes:
+        buckets[str(key_fn(ep) or "unknown")].append(ep)
+
+    out: list[GroupQAStat] = []
+    for key, eps in buckets.items():
+        approved = sum(1 for e in eps if e.qa_status == QAStatus.APPROVED)
+        rejected = sum(1 for e in eps if e.qa_status == QAStatus.REJECTED)
+        pending = sum(1 for e in eps if e.qa_status == QAStatus.PENDING)
+        in_review = sum(1 for e in eps if e.qa_status == QAStatus.IN_REVIEW)
+        decided = approved + rejected
+        rate = round((approved / decided) * 100.0, 1) if decided > 0 else 0.0
+        avg_rmse = round(sum(float(e.tracking_rmse) for e in eps) / len(eps), 4) if eps else 0.0
+        out.append(
+            GroupQAStat(
+                key=key,
+                total=len(eps),
+                approved=approved,
+                rejected=rejected,
+                pending=pending,
+                in_review=in_review,
+                approval_rate_pct=rate,
+                avg_rmse=avg_rmse,
+            )
+        )
+    out.sort(key=lambda item: (-item.total, item.key))
+    return out
+
+
+async def get_qa_analytics(
+    db: AsyncSession,
+    *,
+    org_id: str | None = None,
+    include_legacy: bool = True,
+) -> QAAnalyticsResponse:
+    """Computes tenant-scoped QA operational KPIs, anomaly breakdown, and recent audit trail."""
+    ep_stmt = select(Episode)
+    tenant_clause = _tenant_episode_filter(org_id, include_legacy)
+    if tenant_clause is not None:
+        ep_stmt = ep_stmt.where(tenant_clause)
+    episodes = list((await db.execute(ep_stmt)).scalars().all())
+    ep_ids = [e.id for e in episodes]
+    ep_code_map = {e.id: e.episode_code for e in episodes}
+
+    status_counts = {
+        QAStatus.PENDING.value: 0,
+        QAStatus.IN_REVIEW.value: 0,
+        QAStatus.APPROVED.value: 0,
+        QAStatus.REJECTED.value: 0,
+    }
+    for ep in episodes:
+        status_counts[ep.qa_status.value] = status_counts.get(ep.qa_status.value, 0) + 1
+
+    approved = status_counts[QAStatus.APPROVED.value]
+    rejected = status_counts[QAStatus.REJECTED.value]
+    decided = approved + rejected
+    approval_rate = round((approved / decided) * 100.0, 1) if decided > 0 else 0.0
+
+    total_frames = sum(int(e.num_frames) for e in episodes)
+    total_duration = round(sum(float(e.duration_sec) for e in episodes), 2)
+    avg_rmse = (
+        round(sum(float(e.tracking_rmse) for e in episodes) / len(episodes), 4)
+        if episodes
+        else 0.0
+    )
+    total_drops = sum(int(e.drop_frame_count) for e in episodes)
+    total_spikes = sum(int(e.velocity_spike_count) for e in episodes)
+
+    # Anomaly distribution across all tenant episodes
+    anomaly_by_category: list[AnomalyCategoryStat] = []
+    recent_decisions: list[RecentQADecisionOut] = []
+    if ep_ids:
+        ann_rows = list(
+            (await db.execute(select(QAAnnotation).where(QAAnnotation.episode_id.in_(ep_ids))))
+            .scalars()
+            .all()
+        )
+        cat_counts: dict[str, list[int]] = {}
+        for ann in ann_rows:
+            k = ann.category.value
+            if k not in cat_counts:
+                cat_counts[k] = [0, 0, 0]
+            cat_counts[k][0] += 1
+            if ann.severity == QASeverity.CRITICAL:
+                cat_counts[k][1] += 1
+            elif ann.severity == QASeverity.WARNING:
+                cat_counts[k][2] += 1
+        anomaly_by_category = sorted(
+            [
+                AnomalyCategoryStat(
+                    category=k, count=v[0], error_count=v[1], warning_count=v[2]
+                )
+                for k, v in cat_counts.items()
+            ],
+            key=lambda x: (-x.count, x.category),
+        )
+
+        audit_stmt = (
+            select(AuditLog, User.username)
+            .join(User, AuditLog.actor_id == User.id)
+            .where(AuditLog.episode_id.in_(ep_ids), AuditLog.action == "status_transition")
+            .order_by(AuditLog.created_at.desc())
+            .limit(12)
+        )
+        for log, username in (await db.execute(audit_stmt)).all():
+            recent_decisions.append(
+                RecentQADecisionOut(
+                    id=log.id,
+                    episode_id=log.episode_id,
+                    episode_code=ep_code_map.get(log.episode_id, log.episode_id[:8]),
+                    actor_username=username,
+                    from_status=log.from_status,
+                    to_status=log.to_status,
+                    reason=log.reason,
+                    created_at=log.created_at,
+                )
+            )
+
+    return QAAnalyticsResponse(
+        total_episodes=len(episodes),
+        total_frames=total_frames,
+        total_duration_sec=total_duration,
+        status_counts=status_counts,
+        approval_rate_pct=approval_rate,
+        avg_tracking_rmse=avg_rmse,
+        total_drop_frames=total_drops,
+        total_velocity_spikes=total_spikes,
+        anomaly_by_category=anomaly_by_category,
+        by_robot_type=_aggregate_group_stats(episodes, lambda e: e.robot_type),
+        by_dataset=_aggregate_group_stats(episodes, lambda e: e.dataset_name),
+        recent_decisions=recent_decisions,
+    )

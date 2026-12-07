@@ -1027,4 +1027,87 @@ export const apiClient = {
       body: JSON.stringify(body),
     });
   },
+
+  // --- v2.1: QA Operational Analytics & Batch Status Transitions ---
+  fetchQaAnalytics(token: string): Promise<ApiQAAnalytics> {
+    return requestJson('/api/v1/qa/analytics', {}, token);
+  },
+
+  batchTransitionQa(
+    token: string,
+    body: {
+      episode_ids: string[];
+      target_status: QAStatus;
+      reason?: string;
+      rejection_tags?: string[];
+      auto_claim_pending?: boolean;
+    },
+  ): Promise<ApiBatchTransitionResponse> {
+    return requestJson(
+      '/api/v1/qa/batch-transition',
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
 };
+
+export interface ApiQAAnalytics {
+  total_episodes: number;
+  total_frames: number;
+  total_duration_sec: number;
+  status_counts: Record<string, number>;
+  approval_rate_pct: number;
+  avg_tracking_rmse: number;
+  total_drop_frames: number;
+  total_velocity_spikes: number;
+  anomaly_by_category: Array<{
+    category: string;
+    count: number;
+    error_count: number;
+    warning_count: number;
+  }>;
+  by_robot_type: Array<{
+    key: string;
+    total: number;
+    approved: number;
+    rejected: number;
+    pending: number;
+    in_review: number;
+    approval_rate_pct: number;
+    avg_rmse: number;
+  }>;
+  by_dataset: Array<{
+    key: string;
+    total: number;
+    approved: number;
+    rejected: number;
+    pending: number;
+    in_review: number;
+    approval_rate_pct: number;
+    avg_rmse: number;
+  }>;
+  recent_decisions: Array<{
+    id: string;
+    episode_id: string;
+    episode_code: string;
+    actor_username: string;
+    from_status: QAStatus | null;
+    to_status: QAStatus | null;
+    reason: string;
+    created_at: string;
+  }>;
+}
+
+export interface ApiBatchTransitionResponse {
+  requested: number;
+  succeeded: number;
+  failed: number;
+  results: Array<{
+    episode_id: string;
+    episode_code: string | null;
+    ok: boolean;
+    from_status: QAStatus | null;
+    to_status: QAStatus | null;
+    error: string | null;
+  }>;
+}

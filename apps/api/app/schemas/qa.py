@@ -70,3 +70,74 @@ class AuditLogOut(BaseModel):
     reason: str
     payload_json: dict[str, Any]
     created_at: datetime
+
+
+class BatchStatusTransitionRequest(BaseModel):
+    episode_ids: list[str] = Field(..., min_length=1, max_length=200)
+    target_status: QAStatus
+    reason: str = Field(default="", max_length=1000)
+    rejection_tags: list[str] = Field(default_factory=list)
+    auto_claim_pending: bool = Field(
+        default=True,
+        description="批量审批/驳回时自动将 pending 轨迹先认领为 in_review 再完成流转",
+    )
+
+
+class BatchTransitionItemResult(BaseModel):
+    episode_id: str
+    episode_code: str | None = None
+    ok: bool
+    from_status: QAStatus | None = None
+    to_status: QAStatus | None = None
+    error: str | None = None
+
+
+class BatchTransitionResponse(BaseModel):
+    requested: int
+    succeeded: int
+    failed: int
+    results: list[BatchTransitionItemResult]
+
+
+class AnomalyCategoryStat(BaseModel):
+    category: str
+    count: int
+    error_count: int
+    warning_count: int
+
+
+class GroupQAStat(BaseModel):
+    key: str
+    total: int
+    approved: int
+    rejected: int
+    pending: int
+    in_review: int
+    approval_rate_pct: float
+    avg_rmse: float
+
+
+class RecentQADecisionOut(BaseModel):
+    id: str
+    episode_id: str
+    episode_code: str
+    actor_username: str
+    from_status: QAStatus | None = None
+    to_status: QAStatus | None = None
+    reason: str
+    created_at: datetime
+
+
+class QAAnalyticsResponse(BaseModel):
+    total_episodes: int
+    total_frames: int
+    total_duration_sec: float
+    status_counts: dict[str, int]
+    approval_rate_pct: float
+    avg_tracking_rmse: float
+    total_drop_frames: int
+    total_velocity_spikes: int
+    anomaly_by_category: list[AnomalyCategoryStat]
+    by_robot_type: list[GroupQAStat]
+    by_dataset: list[GroupQAStat]
+    recent_decisions: list[RecentQADecisionOut]

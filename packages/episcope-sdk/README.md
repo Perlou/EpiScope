@@ -1,7 +1,7 @@
 # `episcope-sdk` — EpiScope 2.0 官方 Python SDK 与 CLI
 
-> **版本**：v2.0.0 · **Python 要求**：`>= 3.10` · **零重依赖**：核心仅依赖 `httpx`
-> **适用场景**：边缘真机数采端断点续传上传、CI/CD 数据质检门禁、PyTorch / LeRobot 不可变数据集加载、自然语言视觉搜帧。
+> **版本**：v2.1.0 · **Python 要求**：`>= 3.10` · **零重依赖**：核心仅依赖 `httpx`
+> **适用场景**：ALOHA `.hdf5` / ROS 2 `.mcap` / `.npz` 多格式转标准 Parquet、边缘真机数采端断点续传上传、PyTorch / LeRobot 不可变数据集加载、自然语言视觉搜帧。
 
 ---
 
@@ -13,8 +13,11 @@
 # 基础安装（包含 Python SDK + episcope CLI）
 pip install -e ./packages/episcope-sdk
 
-# 如需在训练脚本中直接用 pyarrow / numpy 读取下载的 Parquet 文件，安装可选依赖：
+# 如需在训练脚本中直接用 pyarrow / numpy 读取或转换 MCAP/NPZ，安装可选依赖：
 pip install -e "./packages/episcope-sdk[parquet]"
+
+# 如需直接转换 ALOHA / ACT `.hdf5` 录包，安装 hdf5 扩展：
+pip install -e "./packages/episcope-sdk[hdf5]"
 ```
 
 使用 `uv` 时：
@@ -149,6 +152,17 @@ with EpiScopeClient("http://127.0.0.1:8001", token="epi_live_...") as client:
 
 ```bash
 episcope [--base-url URL] [--api-key KEY] <command> [options]
+```
+
+### 4.0 `episcope convert` — 多格式（`.mcap` / `.hdf5` / `.npz`）转标准 Parquet 并一键入湖
+
+```bash
+# 将 ROS 2 二进制 CDR .mcap 转为标准 LeRobot v2 Parquet
+episcope convert ./recordings/franka_001.mcap --out ./out/franka_001.parquet
+
+# 将 ALOHA .hdf5 转换并直接分片断点续传入湖（需安装 [hdf5]）
+episcope convert ./aloha/episode_0.hdf5 --upload \
+  --dataset aloha/bimanual-fold --robot aloha_bimanual --task "双臂折叠毛巾"
 ```
 
 ### 4.1 `episcope upload` — 上传轨迹并触发异步入湖
