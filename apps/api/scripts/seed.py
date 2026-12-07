@@ -71,6 +71,23 @@ PANDA_JOINTS = [
     "panda_finger_joint1",
 ]
 
+ALOHA_JOINTS = [
+    "left_waist",
+    "left_shoulder",
+    "left_elbow",
+    "left_forearm_roll",
+    "left_wrist_angle",
+    "left_wrist_rotate",
+    "left_gripper",
+    "right_waist",
+    "right_shoulder",
+    "right_elbow",
+    "right_forearm_roll",
+    "right_wrist_angle",
+    "right_wrist_rotate",
+    "right_gripper",
+]
+
 SEED_USERS = [
     ("admin@episcope.dev", "系统管理员", UserRole.ADMIN),
     ("reviewer@episcope.dev", "质检工程师", UserRole.REVIEWER),
@@ -166,6 +183,188 @@ SEED_EPISODES = [
         "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
         "status": QAStatus.APPROVED,
     },
+    # --- ALOHA 14-DoF Bimanual Towel Folding Dataset ---
+    {
+        "code": "EP-2026-0009",
+        "dataset": "aloha/bimanual_towel_fold",
+        "robot": "aloha_bimanual",
+        "task": "双臂协同折叠毛巾（高质量示范样本）",
+        "fps": 30.0,
+        "duration": 16.0,
+        "seed": 1009,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+        "video": True,
+    },
+    {
+        "code": "EP-2026-0010",
+        "dataset": "aloha/bimanual_towel_fold",
+        "robot": "aloha_bimanual",
+        "task": "双臂折叠毛巾（右臂速度尖峰异常）",
+        "fps": 30.0,
+        "duration": 15.0,
+        "seed": 1010,
+        "anomalies": {"drop": False, "spike_joint": 9, "err_joint": None},
+        "status": QAStatus.PENDING,
+    },
+    {
+        "code": "EP-2026-0011",
+        "dataset": "aloha/bimanual_towel_fold",
+        "robot": "aloha_bimanual",
+        "task": "双臂铺平与对折（左夹爪跟踪滞后）",
+        "fps": 30.0,
+        "duration": 18.0,
+        "seed": 1011,
+        "anomalies": {"drop": True, "spike_joint": None, "err_joint": 5},
+        "status": QAStatus.IN_REVIEW,
+    },
+    {
+        "code": "EP-2026-0012",
+        "dataset": "aloha/bimanual_towel_fold",
+        "robot": "aloha_bimanual",
+        "task": "双臂叠衣收边（已通过训练基准）",
+        "fps": 30.0,
+        "duration": 14.0,
+        "seed": 1012,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+    },
+    # --- ALOHA 14-DoF Kitchen Pour & Place Dataset ---
+    {
+        "code": "EP-2026-0013",
+        "dataset": "aloha/kitchen_pour_and_place",
+        "robot": "aloha_bimanual",
+        "task": "双臂持壶倒水与扶杯（高清双目基准）",
+        "fps": 30.0,
+        "duration": 15.0,
+        "seed": 1013,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+        "video": True,
+    },
+    {
+        "code": "EP-2026-0014",
+        "dataset": "aloha/kitchen_pour_and_place",
+        "robot": "aloha_bimanual",
+        "task": "厨房递杯与托盘摆放（掉帧与右肘突变）",
+        "fps": 30.0,
+        "duration": 16.0,
+        "seed": 1014,
+        "anomalies": {"drop": True, "spike_joint": 8, "err_joint": 2},
+        "status": QAStatus.REJECTED,
+    },
+    {
+        "code": "EP-2026-0015",
+        "dataset": "aloha/kitchen_pour_and_place",
+        "robot": "aloha_bimanual",
+        "task": "双臂开瓶盖与倒液（待复核）",
+        "fps": 30.0,
+        "duration": 17.0,
+        "seed": 1015,
+        "anomalies": {"drop": False, "spike_joint": 3, "err_joint": None},
+        "status": QAStatus.PENDING,
+    },
+    {
+        "code": "EP-2026-0016",
+        "dataset": "aloha/kitchen_pour_and_place",
+        "robot": "aloha_bimanual",
+        "task": "桌面餐具收纳归位（已通过）",
+        "fps": 30.0,
+        "duration": 13.0,
+        "seed": 1016,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+    },
+    # --- Expanded Franka Industrial & Articulation Datasets ---
+    {
+        "code": "EP-2026-0017",
+        "dataset": "episcope/franka_pick_place_v2",
+        "robot": "franka_panda",
+        "task": "多物体杂乱桌面分拣（已审核通过）",
+        "fps": 30.0,
+        "duration": 16.0,
+        "seed": 1017,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+        "video": True,
+    },
+    {
+        "code": "EP-2026-0018",
+        "dataset": "episcope/franka_pick_place_v2",
+        "robot": "franka_panda",
+        "task": "彩色积木塔三层堆叠（待复核）",
+        "fps": 30.0,
+        "duration": 19.0,
+        "seed": 1018,
+        "anomalies": {"drop": True, "spike_joint": None, "err_joint": 3},
+        "status": QAStatus.PENDING,
+    },
+    {
+        "code": "EP-2026-0019",
+        "dataset": "episcope/franka_peg_insertion",
+        "robot": "franka_panda",
+        "task": "USB-C 接口高频盲插（50Hz 已通过）",
+        "fps": 50.0,
+        "duration": 12.0,
+        "seed": 1019,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+    },
+    {
+        "code": "EP-2026-0020",
+        "dataset": "episcope/franka_peg_insertion",
+        "robot": "franka_panda",
+        "task": "工业接插件插拔（力控接触尖峰驳回）",
+        "fps": 50.0,
+        "duration": 13.0,
+        "seed": 1020,
+        "anomalies": {"drop": True, "spike_joint": 5, "err_joint": 2},
+        "status": QAStatus.REJECTED,
+    },
+    {
+        "code": "EP-2026-0021",
+        "dataset": "episcope/franka_drawer_open",
+        "robot": "franka_panda",
+        "task": "三层柜中层抽屉拉取置物（复核中）",
+        "fps": 30.0,
+        "duration": 15.0,
+        "seed": 1021,
+        "anomalies": {"drop": False, "spike_joint": 2, "err_joint": None},
+        "status": QAStatus.IN_REVIEW,
+    },
+    {
+        "code": "EP-2026-0022",
+        "dataset": "episcope/franka_drawer_open",
+        "robot": "franka_panda",
+        "task": "微波炉门拉手开启与关闭（已通过）",
+        "fps": 30.0,
+        "duration": 14.0,
+        "seed": 1022,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+    },
+    {
+        "code": "EP-2026-0023",
+        "dataset": "lerobot/aloha_sim_insertion_human",
+        "robot": "aloha_bimanual",
+        "task": "双臂精密插销对接（人类遥操作基准）",
+        "fps": 50.0,
+        "duration": 12.0,
+        "seed": 1023,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+    },
+    {
+        "code": "EP-2026-0024",
+        "dataset": "lerobot/aloha_sim_insertion_human",
+        "robot": "aloha_bimanual",
+        "task": "双臂协同穿线对齐（待复核池）",
+        "fps": 50.0,
+        "duration": 14.0,
+        "seed": 1024,
+        "anomalies": {"drop": True, "spike_joint": 10, "err_joint": None},
+        "status": QAStatus.PENDING,
+    },
 ]
 
 
@@ -175,6 +374,7 @@ def build_lerobot_parquet_bytes(
     duration_sec: float,
     seed: int,
     anomalies: dict,
+    dof: int = 8,
 ) -> bytes:
     rng = np.random.default_rng(seed)
     base_dt = 1.0 / fps
@@ -191,10 +391,23 @@ def build_lerobot_parquet_bytes(
     kept = [i for i in range(raw_frames) if i not in drop_set]
     n = len(kept)
 
-    base_pose = np.array([0.0, -0.45, 0.0, -2.15, 0.0, 1.72, 0.78, 0.036], dtype=np.float32)
-    amp = np.array([0.65, 0.40, 0.34, 0.44, 0.50, 0.36, 0.62, 0.018], dtype=np.float32)
-    freq = np.array([0.22, 0.31, 0.27, 0.25, 0.35, 0.29, 0.33, 0.18], dtype=np.float32)
-    phase = np.array([0.0, 0.6, 1.2, 0.3, 0.9, 1.7, 0.4, 0.0], dtype=np.float32)
+    if dof == 14:
+        base_pose = np.array(
+            [0.0, -0.35, 0.82, 0.0, 0.42, 0.0, 0.035] * 2, dtype=np.float32
+        )
+        amp = np.array([0.48, 0.30, 0.34, 0.36, 0.32, 0.42, 0.015] * 2, dtype=np.float32)
+        freq = np.array([0.21, 0.28, 0.25, 0.31, 0.27, 0.33, 0.17] * 2, dtype=np.float32)
+        phase = np.array(
+            [0.0, 0.5, 1.0, 0.3, 0.8, 1.4, 0.0, 1.2, 0.8, 1.5, 0.7, 1.1, 1.8, 0.4],
+            dtype=np.float32,
+        )
+        gripper_indices = {6, 13}
+    else:
+        base_pose = np.array([0.0, -0.45, 0.0, -2.15, 0.0, 1.72, 0.78, 0.036], dtype=np.float32)
+        amp = np.array([0.65, 0.40, 0.34, 0.44, 0.50, 0.36, 0.62, 0.018], dtype=np.float32)
+        freq = np.array([0.22, 0.31, 0.27, 0.25, 0.35, 0.29, 0.33, 0.18], dtype=np.float32)
+        phase = np.array([0.0, 0.6, 1.2, 0.3, 0.9, 1.7, 0.4, 0.0], dtype=np.float32)
+        gripper_indices = {7}
 
     timestamps = np.zeros(n, dtype=np.float64)
     frame_indices = np.array(kept, dtype=np.int32)
@@ -209,11 +422,11 @@ def build_lerobot_parquet_bytes(
         t = max(0.0 if idx == 0 else timestamps[idx - 1] + 0.004, raw_i * base_dt + jitter)
         timestamps[idx] = t
 
-        obs = np.zeros(8, dtype=np.float32)
-        act = np.zeros(8, dtype=np.float32)
-        for j in range(8):
+        obs = np.zeros(dof, dtype=np.float32)
+        act = np.zeros(dof, dtype=np.float32)
+        for j in range(dof):
             w = 2.0 * math.pi * float(freq[j])
-            if j == 7:
+            if j in gripper_indices:
                 cyc = (t % 9.0) / 9.0
                 act[j] = 0.006 if 0.32 < cyc < 0.72 else 0.038
                 lag_cyc = (max(t - 0.05, 0.0) % 9.0) / 9.0
@@ -351,17 +564,19 @@ async def seed_all() -> None:
                 seeded_episodes.append(ep)
                 continue
 
+            is_aloha = "aloha" in str(spec["robot"]).lower()
             parquet_key = f"episodes/{spec['code']}/episode.parquet"
             pq_bytes = build_lerobot_parquet_bytes(
                 fps=spec["fps"],
                 duration_sec=spec["duration"],
                 seed=spec["seed"],
                 anomalies=spec["anomalies"],
+                dof=14 if is_aloha else 8,
             )
             storage_client.put_bytes(parquet_key, pq_bytes, content_type="application/octet-stream")
 
             video_keys: dict[str, str] = {}
-            if idx < 2:
+            if idx < 2 or spec.get("video"):
                 for cam in ("top", "wrist"):
                     mp4_bytes = generate_short_gop_mp4_bytes(
                         duration_sec=spec["duration"],
@@ -384,13 +599,20 @@ async def seed_all() -> None:
                 duration_sec=spec["duration"],
                 parquet_key=parquet_key,
                 video_keys=video_keys,
-                urdf_key="/robots/panda/panda_primitive.urdf",
-                joint_names=PANDA_JOINTS,
+                urdf_key=(
+                    "/robots/aloha/aloha_bimanual.urdf"
+                    if is_aloha
+                    else "/robots/panda/panda_primitive.urdf"
+                ),
+                joint_names=ALOHA_JOINTS if is_aloha else PANDA_JOINTS,
                 qa_status=spec["status"],
                 assigned_reviewer_id=(
                     reviewer_user.id if spec["status"] != QAStatus.PENDING else None
                 ),
-                metadata_json={"collector": "teleop_rig_01", "seed_version": "1.0"},
+                metadata_json={
+                    "collector": "aloha_rig_02" if is_aloha else "teleop_rig_01",
+                    "seed_version": "2.1",
+                },
             )
             db.add(ep)
             await db.flush()
@@ -744,10 +966,35 @@ async def seed_all() -> None:
                     admin_user,
                     VlmQaRunRequest(sample_fps=1.0, auto_create_annotations=False),
                 )
-            existing_emb = (await db.execute(select(FrameEmbedding).limit(1))).scalar_one_or_none()
-            if existing_emb is None:
-                for ep in seeded_episodes:
+            for ep in seeded_episodes:
+                has_emb = (
+                    await db.execute(
+                        select(FrameEmbedding.id).where(FrameEmbedding.episode_id == ep.id).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if has_emb is None:
                     await index_episode_frames(db, ep)
+
+            aloha_ver = (
+                await db.execute(
+                    select(DatasetVersion).where(
+                        DatasetVersion.name == "aloha-bimanual-clean",
+                        DatasetVersion.version_tag == "v1.0.0",
+                    )
+                )
+            ).scalar_one_or_none()
+            if aloha_ver is None:
+                await create_dataset_version(
+                    db,
+                    DatasetVersionCreate(
+                        name="aloha-bimanual-clean",
+                        version_tag="v1.0.0",
+                        description="ALOHA 14-DoF 双臂协同（折叠毛巾 + 厨房倒水 + 精密插销）高质量审核通过子集",
+                        qa_status=QAStatus.APPROVED,
+                        robot_type="aloha_bimanual",
+                    ),
+                    admin_user,
+                )
 
         print(
             f"[seed] 完成！已就绪 {len(SEED_USERS)} 个 RBAC 账号、{len(seeded_episodes)} 条 Episode（存储模式: {storage_client.backend}）。"

@@ -23,7 +23,10 @@ test.describe('EpiScope 2.1 — Full-Stack Browser E2E Suite', () => {
 
     // Verify core Studio header & online API connection
     await expect(page.getByRole('button', { name: '打开数据源' })).toBeVisible();
-    await expect(page.getByText(/在线 API · Range 206/)).toBeVisible();
+    await expect(page.getByRole('button', { name: '在线云端' })).toBeVisible();
+
+    // Verify expanded multi-dataset catalog selector (6 datasets / 24 seeded episodes)
+    await expect(page.getByText(/全部数据集（\d+ 个）/)).toBeAttached();
 
     // Toggle Dark -> Light -> Dark theme and verify <html class="dark|light">
     const html = page.locator('html');
@@ -108,7 +111,7 @@ test.describe('EpiScope 2.1 — Full-Stack Browser E2E Suite', () => {
   }) => {
     const errors = await attachErrorCollector(page);
     await page.goto('/');
-    await expect(page.getByText(/在线 API · Range 206/)).toBeVisible();
+    await expect(page.getByRole('button', { name: '在线云端' })).toBeVisible();
 
     // 4a. Check live AI quota pill in TopHeader
     const quotaBtn = page.getByRole('button', { name: /^AI \d+\/\d+$/ });
@@ -118,16 +121,18 @@ test.describe('EpiScope 2.1 — Full-Stack Browser E2E Suite', () => {
     expect(beforeMatch).not.toBeNull();
     const beforeUsed = Number(beforeMatch![1]);
 
-    // 4b. Open QA Analytics Dashboard modal and verify real org KPIs
-    await page.getByRole('button', { name: '质检看板' }).click();
+    // 4b. Open QA Analytics Dashboard modal via simplified 「工作台工具」 menu
+    await page.getByRole('button', { name: '工作台工具' }).click();
+    await page.getByRole('button', { name: /质检看板/ }).click();
     await expect(page.getByText('数据质检运营统计看板（QA Analytics）')).toBeVisible();
     await expect(page.getByText('组织轨迹总量')).toBeVisible();
     await expect(page.getByText('质检良品率')).toBeVisible();
     await expect(page.getByText('按机器人机型统计')).toBeVisible();
     await page.getByRole('button', { name: '关闭质检看板' }).click();
 
-    // 4c. Open Enterprise Console modal
-    await page.getByRole('button', { name: '企业中心' }).click();
+    // 4c. Open Enterprise Console modal via simplified 「工作台工具」 menu
+    await page.getByRole('button', { name: '工作台工具' }).click();
+    await page.getByRole('button', { name: /企业中心/ }).click();
     await expect(page.getByText('企业控制中心 · 租户、机队与商业计费')).toBeVisible();
     await page.getByRole('button', { name: '关闭企业中心' }).click();
 

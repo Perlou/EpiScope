@@ -87,6 +87,12 @@ export function EpisodeExplorerPanel() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
+  const [selectedDataset, setSelectedDataset] = useState<string>('');
+
+  const datasetNames = Array.from(new Set(catalog.map((c) => c.datasetName))).sort();
+  const visibleCatalog = selectedDataset
+    ? catalog.filter((c) => c.datasetName === selectedDataset)
+    : catalog;
 
   const canBatchQA =
     mode === 'api' && Boolean(token) && (user?.role === 'admin' || user?.role === 'reviewer');
@@ -177,7 +183,7 @@ export function EpisodeExplorerPanel() {
         <div className="px-2.5 py-1.5 bg-surface-850 border-b border-surface-700/70 flex items-center justify-between">
           <span className="text-[11px] font-medium text-zinc-300 flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5 text-violet-400" />
-            轨迹列表（{catalog.length}）
+            轨迹列表（{visibleCatalog.length}/{catalog.length}）
           </span>
           {mode === 'api' && (
             <div className="flex items-center gap-1">
@@ -223,6 +229,20 @@ export function EpisodeExplorerPanel() {
               className="w-full rounded bg-surface-900 border border-surface-700 pl-6 pr-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
             />
           </div>
+          {datasetNames.length > 1 && (
+            <select
+              value={selectedDataset}
+              onChange={(e) => setSelectedDataset(e.target.value)}
+              className="w-full rounded bg-surface-900 border border-surface-700 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500"
+            >
+              <option value="">全部数据集（{datasetNames.length} 个）</option>
+              {datasetNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}（{catalog.filter((c) => c.datasetName === name).length}）
+                </option>
+              ))}
+            </select>
+          )}
           <div className="flex items-center gap-1.5">
             <select
               value={filters.qa_status ?? ''}
@@ -298,8 +318,8 @@ export function EpisodeExplorerPanel() {
           </div>
         )}
 
-        <div className="p-1.5 space-y-1 max-h-48 overflow-y-auto">
-          {catalog.map((ep) => {
+        <div className="p-1.5 space-y-1 max-h-60 overflow-y-auto">
+          {visibleCatalog.map((ep) => {
             const active = ep.id === activeEpisodeId;
             const checked = selectedIds.includes(ep.id);
             const st = STATUS_META[ep.qaStatus] ?? STATUS_META.pending;
