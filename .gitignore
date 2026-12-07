@@ -28,3 +28,7 @@ coverage/
 
 # Runtime generated media caches
 apps/api/data/storage/sprites/
+
+# Playwright E2E reports
+apps/web/playwright-report/
+apps/web/test-results/

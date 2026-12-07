@@ -89,6 +89,7 @@ make dev-web
 
 ```bash
 make ci-local
+make test-e2e   # 启动前后端与 ROS 2 推流器后运行 Playwright 真浏览器 E2E（4 条全栈链路）
 ```
 
-一次执行前端 `tsc`、`eslint`、`vitest`（**15 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**38 项**）。
+一次执行前端 `tsc`、`eslint`、`vitest`（**15 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**38 项**）；另含 **4 项 Playwright 真浏览器 E2E 全栈测试**并已接入 GitHub Actions CI。

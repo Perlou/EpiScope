@@ -97,6 +97,7 @@ export function QaAnalyticsModal({ open, onClose }: QaAnalyticsModalProps) {
             <button
               type="button"
               onClick={onClose}
+              aria-label="关闭质检看板"
               className="p-1 rounded hover:bg-surface-800 text-zinc-400 hover:text-zinc-100"
             >
               <X className="w-4 h-4" />

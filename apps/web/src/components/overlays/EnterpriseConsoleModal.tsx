@@ -552,6 +552,7 @@ export function EnterpriseConsoleModal({ open, onClose }: EnterpriseConsoleModal
             <button
               type="button"
               onClick={onClose}
+              aria-label="关闭企业中心"
               className="p-1.5 rounded bg-surface-850 hover:bg-surface-800 border border-surface-700 text-zinc-400 hover:text-zinc-100"
             >
               <X className="w-4 h-4" />

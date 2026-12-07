@@ -1,4 +1,4 @@
-.PHONY: dev-web build-web test-web typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test sim-robot sim-robot-aloha
+.PHONY: dev-web build-web test-web test-e2e typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test sim-robot sim-robot-aloha
 
 dev-web:
 	pnpm --filter @episcope/web dev
@@ -11,6 +11,9 @@ typecheck-web:
 
 test-web:
 	pnpm --filter @episcope/web test
+
+test-e2e:
+	pnpm --filter @episcope/web test:e2e
 
 lint-web:
 	pnpm --filter @episcope/web lint
