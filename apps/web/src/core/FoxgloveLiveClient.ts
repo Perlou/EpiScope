@@ -1,8 +1,10 @@
 import type { DiagnosticLogEntry, TopicChannelInfo } from '@/core/DataSourceTypes';
+import type { LiveRawMessage } from '@/core/LiveMcapRecorder';
 import {
   decodeRos2CompressedImage,
   decodeRos2JointState,
   decodeRos2PointCloud2,
+  encodeRos2JointState,
   type DecodedRos2CompressedImage,
   type DecodedRos2PointCloud2,
 } from '@/core/Ros2CdrDecoder';
@@ -26,6 +28,7 @@ export interface FoxgloveLiveCallbacks {
   onFrame: (frame: LiveFrameEvent) => void;
   onPointCloud?: (pc: DecodedRos2PointCloud2) => void;
   onCameraFrame?: (frame: LiveCameraFrameEvent) => void;
+  onRawMessage?: (raw: LiveRawMessage) => void;
   onDiagnostic: (entry: DiagnosticLogEntry) => void;
 }
 
@@ -195,6 +198,39 @@ export class FoxgloveLiveClient {
 
       this.callbacks.onFrame({ timestampSec: t, joints, action });
 
+      if (this.callbacks.onRawMessage) {
+        const tsNs = BigInt(Math.round(Date.now() * 1_000_000));
+        const jsCdr = encodeRos2JointState({
+          stampSec: t,
+          frameId: 'panda_link0',
+          names: [
+            'panda_joint1',
+            'panda_joint2',
+            'panda_joint3',
+            'panda_joint4',
+            'panda_joint5',
+            'panda_joint6',
+            'panda_joint7',
+            'panda_finger_joint1',
+          ],
+          positions: Array.from(joints),
+        });
+        this.callbacks.onRawMessage({
+          topic: '/joint_states',
+          schemaName: 'sensor_msgs/msg/JointState',
+          encoding: 'cdr',
+          logTimeNs: tsNs,
+          data: jsCdr,
+        });
+        this.callbacks.onRawMessage({
+          topic: '/teleop/action_cmd',
+          schemaName: 'episcope_msgs/msg/JointCommand',
+          encoding: 'json',
+          logTimeNs: tsNs,
+          data: new TextEncoder().encode(JSON.stringify({ position: Array.from(action) })),
+        });
+      }
+
       tickCount++;
       if (tickCount % 90 === 0) {
         this.callbacks.onDiagnostic({
@@ -308,6 +344,7 @@ export class FoxgloveLiveClient {
     if (opcode !== 0x01) return; // Message Data opcode
 
     const subId = view.getUint32(1, true);
+    const tsNs = view.getBigUint64(5, true);
     const meta = this.subToMeta.get(subId);
     if (!meta) return;
 
@@ -315,6 +352,16 @@ export class FoxgloveLiveClient {
     meta.msgCount += 1;
     meta.windowCount += 1;
     meta.windowBytes += payloadBytes.byteLength;
+
+    if (this.callbacks.onRawMessage) {
+      this.callbacks.onRawMessage({
+        topic: meta.topic,
+        schemaName: meta.schemaName,
+        encoding: meta.encoding,
+        logTimeNs: tsNs > 0n ? tsNs : BigInt(Date.now()) * 1_000_000n,
+        data: payloadBytes,
+      });
+    }
 
     const t = (performance.now() - this.startPerfMs) / 1000;
     const schemaLower = meta.schemaName.toLowerCase();

@@ -1,6 +1,7 @@
 import { McapWriter } from '@mcap/core';
 import { describe, expect, it } from 'vitest';
 import { FoxgloveLiveClient } from '@/core/FoxgloveLiveClient';
+import { LiveMcapRecorder } from '@/core/LiveMcapRecorder';
 import { parseMcapBytes } from '@/core/McapParser';
 import {
   decodeRos2CompressedImage,
@@ -229,5 +230,56 @@ describe('Track A — ROS 2 CDR Binary Codec & MCAP PointCloud2', () => {
     expect(pcCount).toBe(2);
     expect(camBytes).toBe(4);
     expect(logLevel).toBe('ERROR');
+  });
+
+  it('records live ROS 2 CDR stream via LiveMcapRecorder and round-trips through parseMcapBytes', async () => {
+    const recorder = new LiveMcapRecorder();
+    recorder.start();
+    const baseNs = BigInt(1700000000) * BigInt(1_000_000_000);
+
+    for (let i = 0; i < 6; i++) {
+      const tsNs = baseNs + BigInt(i * 33_333_333);
+      recorder.capture({
+        topic: '/joint_states',
+        schemaName: 'sensor_msgs/msg/JointState',
+        encoding: 'cdr',
+        logTimeNs: tsNs,
+        data: encodeRos2JointState({
+          stampSec: i / 30,
+          names: ['panda_joint1', 'panda_joint2', 'panda_joint3'],
+          positions: [0.1 * i, -0.2 * i, 0.05 * i],
+        }),
+      });
+    }
+    recorder.capture({
+      topic: '/camera/depth/points',
+      schemaName: 'sensor_msgs/msg/PointCloud2',
+      encoding: 'cdr',
+      logTimeNs: baseNs,
+      data: encodeRos2PointCloud2({
+        stampSec: 0,
+        xyz: new Float32Array([0.2, 0.1, 0.05, 0.3, -0.1, 0.08]),
+        rgb: new Uint8Array([16, 185, 129, 139, 92, 246]),
+      }),
+    });
+
+    const stats = recorder.getStats();
+    expect(stats.active).toBe(true);
+    expect(stats.jointFrameCount).toBe(6);
+    expect(stats.msgCount).toBe(7);
+
+    const artifact = await recorder.stop();
+    expect(artifact).not.toBeNull();
+    expect(artifact!.filename.endsWith('.mcap')).toBe(true);
+    expect(artifact!.jointFrameCount).toBe(6);
+    expect(artifact!.topics).toEqual(['/camera/depth/points', '/joint_states']);
+
+    const copy = new Uint8Array(artifact!.bytes.byteLength);
+    copy.set(artifact!.bytes);
+    const parsed = parseMcapBytes(artifact!.filename, copy.buffer);
+    expect(parsed.payload.numFrames).toBe(6);
+    expect(parsed.payload.jointNames).toEqual(['panda_joint1', 'panda_joint2', 'panda_joint3']);
+    expect(parsed.pointCloud).not.toBeNull();
+    expect(parsed.pointCloud!.pointCount).toBe(2);
   });
 });

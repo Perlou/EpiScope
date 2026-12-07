@@ -20,6 +20,8 @@ from app.models.episode import Episode, QAStatus
 from app.models.upload import IngestJob, IngestJobStatus, UploadSession, UploadStatus
 from app.models.user import User
 from app.schemas.pipeline import MultipartInitRequest
+from app.services import quota_service
+from app.services.mcap_ingest import MCAP_MAGIC, convert_mcap_bytes_to_parquet
 from app.services.precheck_service import run_episode_precheck
 
 DEFAULT_PANDA_JOINTS = [
@@ -196,7 +198,7 @@ async def run_ingest_pipeline_job(
     """Async background worker executing staged ingestion: parsing -> transcoding -> prechecking -> ready."""
     async with session_factory() as db:
         job = (await db.execute(select(IngestJob).where(IngestJob.id == job_id))).scalar_one_or_none()
-        if job is None:
+        if job is None or job.status == IngestJobStatus.READY:
             return
         upload = (
             await db.execute(select(UploadSession).where(UploadSession.id == job.upload_session_id))
@@ -246,9 +248,42 @@ async def run_ingest_pipeline_job(
                 await db.commit()
                 return
 
-            # Case B: Parquet Episode ingestion + PyArrow precheck
-            if not lower_name.endswith(".parquet"):
-                raise ValueError("云端自动入湖当前支持 .parquet 轨迹文件或挂载 .mp4 相机视频")
+            # Case B: Parquet or ROS 2 `.mcap` Episode ingestion + PyArrow precheck
+            is_mcap = lower_name.endswith(".mcap") or raw_bytes.startswith(MCAP_MAGIC)
+            if not lower_name.endswith(".parquet") and not is_mcap:
+                raise ValueError(
+                    "云端自动入湖当前支持 .parquet / .mcap 轨迹文件或挂载 .mp4 相机视频"
+                )
+
+            parquet_storage_key = upload.storage_key
+            detected_joints = list(DEFAULT_PANDA_JOINTS)
+            detected_fps = float(meta.get("fps") or 30.0)
+            detected_robot = str(meta.get("robot_type") or "franka_panda")
+            extra_meta: dict[str, object] = {}
+
+            if is_mcap:
+                job.status = IngestJobStatus.TRANSCODING
+                job.progress_pct = 50
+                job.stage_message = "正在解析 ROS 2 MCAP 二进制流并归一化为 LeRobot v2 Parquet"
+                await db.commit()
+
+                conv = convert_mcap_bytes_to_parquet(raw_bytes, fps_hint=detected_fps)
+                parquet_storage_key = f"{upload.storage_key}.parquet"
+                storage_client.put_bytes(
+                    parquet_storage_key,
+                    conv.parquet_bytes,
+                    content_type="application/octet-stream",
+                )
+                detected_joints = conv.joint_names
+                detected_fps = conv.fps
+                if conv.dof >= 14 and detected_robot == "franka_panda":
+                    detected_robot = "aloha_bimanual"
+                extra_meta = {
+                    "source_format": "mcap",
+                    "raw_mcap_key": upload.storage_key,
+                    "mcap_topics": conv.topics,
+                    "dof": conv.dof,
+                }
 
             job.status = IngestJobStatus.PRECHECKING
             job.progress_pct = 75
@@ -263,30 +298,40 @@ async def run_ingest_pipeline_job(
                 ep_code = f"{ep_code}-{uuid.uuid4().hex[:4].upper()}"
                 job.episode_code = ep_code
 
+            user = (await db.execute(select(User).where(User.id == job.user_id))).scalar_one()
+            primary_org = await quota_service.resolve_user_primary_org(db, user)
+
+            urdf_key = (
+                "/robots/aloha/aloha_bimanual.urdf"
+                if "aloha" in detected_robot.lower()
+                else "/robots/panda/panda_primitive.urdf"
+            )
+
             ep = Episode(
+                org_id=primary_org.id,
                 episode_code=ep_code,
                 dataset_name=str(meta.get("dataset_name") or "episcope/uploaded"),
-                robot_type=str(meta.get("robot_type") or "franka_panda"),
+                robot_type=detected_robot,
                 task_name=str(meta.get("task_name") or upload.filename),
-                fps=float(meta.get("fps") or 30.0),
+                fps=detected_fps,
                 num_frames=0,
                 duration_sec=0.0,
-                parquet_key=upload.storage_key,
+                parquet_key=parquet_storage_key,
                 video_keys={},
-                urdf_key="/robots/panda/panda_primitive.urdf",
-                joint_names=DEFAULT_PANDA_JOINTS,
+                urdf_key=urdf_key,
+                joint_names=detected_joints,
                 qa_status=QAStatus.PENDING,
                 metadata_json={
-                    "source": "multipart_upload",
+                    "source": "live_mcap_ingest" if is_mcap else "multipart_upload",
                     "upload_id": upload.id,
                     "original_filename": upload.filename,
+                    **extra_meta,
                 },
             )
             db.add(ep)
             await db.flush()
             await run_episode_precheck(db, ep)
 
-            user = (await db.execute(select(User).where(User.id == job.user_id))).scalar_one()
             db.add(
                 AuditLog(
                     episode_id=ep.id,

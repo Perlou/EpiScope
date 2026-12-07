@@ -6,21 +6,25 @@ import {
   Building2,
   ChevronDown,
   ChevronRight,
+  Circle,
   CloudUpload,
   Download,
   FolderOpen,
   LayoutGrid,
   Moon,
   Package,
+  Play,
   Plus,
   Radio,
   Save,
   Search,
   Server,
+  Square,
   Sun,
   Trash2,
   Upload,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
   PANEL_CATALOG,
@@ -79,6 +83,16 @@ export function TopHeader({
   const dataSourceOrigin = useStudioStore((s) => s.dataSourceOrigin);
   const sourceLabel = useStudioStore((s) => s.sourceLabel);
   const liveState = useStudioStore((s) => s.liveState);
+  const recordingStats = useStudioStore((s) => s.recordingStats);
+  const lastRecordedMcap = useStudioStore((s) => s.lastRecordedMcap);
+  const ingestingRecordedMcap = useStudioStore((s) => s.ingestingRecordedMcap);
+  const recordedIngestMessage = useStudioStore((s) => s.recordedIngestMessage);
+  const startLiveRecording = useStudioStore((s) => s.startLiveRecording);
+  const stopLiveRecording = useStudioStore((s) => s.stopLiveRecording);
+  const clearRecordedMcap = useStudioStore((s) => s.clearRecordedMcap);
+  const downloadRecordedMcap = useStudioStore((s) => s.downloadRecordedMcap);
+  const replayRecordedMcap = useStudioStore((s) => s.replayRecordedMcap);
+  const uploadRecordedMcapToCloud = useStudioStore((s) => s.uploadRecordedMcapToCloud);
   const setShowOpenSourceModal = useStudioStore((s) => s.setShowOpenSourceModal);
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
@@ -422,6 +436,32 @@ export function TopHeader({
           <span>Agent 监控</span>
         </button>
 
+        {/* Live Stream MCAP Recorder Pill (visible whenever connected to live WS / simulator) */}
+        {isLive &&
+          (recordingStats.active ? (
+            <button
+              type="button"
+              onClick={() => void stopLiveRecording()}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white border border-rose-400/50 font-mono text-[10.5px] tabular-nums transition-colors"
+              title="点击停止录制并封装为标准 ROS 2 .mcap 文件"
+            >
+              <Square className="w-2.5 h-2.5 fill-current animate-pulse" />
+              <span>
+                REC {recordingStats.elapsedSec.toFixed(1)}s · {recordingStats.jointFrameCount}帧
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={startLiveRecording}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-[10.5px] transition-colors"
+              title="无损录制当前实时流为标准 ROS 2 .mcap（支持导出或一键入湖）"
+            >
+              <Circle className="w-2.5 h-2.5 fill-rose-500 text-rose-500" />
+              <span>录制 MCAP</span>
+            </button>
+          ))}
+
         {/* Data Source Status Pill */}
         <button
           type="button"
@@ -515,6 +555,65 @@ export function TopHeader({
           </div>
         </button>
       </div>
+
+      {/* Floating Post-Recording Action Bar (Download / Replay / Cloud Ingest) */}
+      {lastRecordedMcap && (
+        <div className="fixed top-12 right-3 z-[210] w-[420px] max-w-[92vw] rounded-lg bg-surface-900 border border-violet-500/50 shadow-2xl p-3 text-xs text-zinc-200 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold text-zinc-100 flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-emerald-400" />
+                实时录包已封装完成（ROS 2 MCAP）
+              </div>
+              <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                {lastRecordedMcap.filename} · {lastRecordedMcap.durationSec}s ·{' '}
+                {lastRecordedMcap.jointFrameCount} 关节帧 ·{' '}
+                {(lastRecordedMcap.bytes.byteLength / 1024).toFixed(1)} KB
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearRecordedMcap}
+              className="p-0.5 rounded text-zinc-400 hover:text-zinc-100 hover:bg-surface-800"
+              title="关闭"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {recordedIngestMessage && (
+            <div className="text-[11px] font-mono px-2 py-1 rounded bg-surface-950 border border-surface-700 text-zinc-300">
+              {recordedIngestMessage}
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={downloadRecordedMcap}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded bg-surface-850 hover:bg-surface-800 border border-surface-700 text-zinc-200"
+            >
+              <Download className="w-3.5 h-3.5 text-sky-400" /> 下载 .mcap
+            </button>
+            <button
+              type="button"
+              onClick={() => void replayRecordedMcap()}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded bg-surface-850 hover:bg-surface-800 border border-surface-700 text-zinc-200"
+            >
+              <Play className="w-3.5 h-3.5 text-emerald-400" /> 立即回放
+            </button>
+            <button
+              type="button"
+              disabled={ingestingRecordedMcap}
+              onClick={() => void uploadRecordedMcapToCloud()}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-medium"
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              {ingestingRecordedMcap ? '入湖中...' : '一键入湖云端'}
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

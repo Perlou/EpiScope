@@ -13,11 +13,18 @@ import {
   type LiveCameraFrameEvent,
   type LiveConnectionState,
 } from '@/core/FoxgloveLiveClient';
+import {
+  LiveMcapRecorder,
+  type LiveRecordingStats,
+  type RecordedMcapArtifact,
+} from '@/core/LiveMcapRecorder';
 import type { DecodedRos2PointCloud2 } from '@/core/Ros2CdrDecoder';
 import { masterClock } from '@/core/MasterClock';
 import type { PointCloudColorMode } from '@/core/PointCloudLayer';
 import { encodeRos2JointState, encodeRos2PointCloud2 } from '@/core/Ros2CdrDecoder';
 import { TimelineBuffer } from '@/core/TimelineBuffer';
+import { apiClient } from '@/services/apiClient';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import type { DecodedPointCloudPayload } from '@/workers/types';
 import { getEpisodeWorker } from '@/workers/workerClient';
@@ -43,6 +50,10 @@ interface StudioStoreState {
   liveState: LiveConnectionState;
   liveInfo: string;
   liveUrl: string;
+  recordingStats: LiveRecordingStats;
+  lastRecordedMcap: RecordedMcapArtifact | null;
+  ingestingRecordedMcap: boolean;
+  recordedIngestMessage: string | null;
 
   // Modals & Drag-Drop state
   showOpenSourceModal: boolean;
@@ -71,9 +82,17 @@ interface StudioStoreState {
   connectFoxgloveWs: (url: string) => void;
   startSimulatedLive: () => void;
   disconnectLive: () => void;
+  startLiveRecording: () => void;
+  stopLiveRecording: () => Promise<void>;
+  clearRecordedMcap: () => void;
+  downloadRecordedMcap: () => void;
+  replayRecordedMcap: () => Promise<void>;
+  uploadRecordedMcapToCloud: () => Promise<void>;
 }
 
 let liveClient: FoxgloveLiveClient | null = null;
+const liveRecorder = new LiveMcapRecorder();
+let liveRecordTicker: number | null = null;
 const liveSubscribers = new Set<(joints: Float32Array, timestampSec: number) => void>();
 const livePointCloudSubscribers = new Set<(pc: DecodedRos2PointCloud2) => void>();
 const liveCameraSubscribers = new Set<(frame: LiveCameraFrameEvent) => void>();
@@ -134,6 +153,9 @@ function getOrCreateLiveClient(): FoxgloveLiveClient {
         for (const fn of liveCameraSubscribers) {
           fn(frame);
         }
+      },
+      onRawMessage: (raw) => {
+        liveRecorder.capture(raw);
       },
       onDiagnostic: (entry) => {
         useStudioStore.setState((s) => ({
@@ -339,6 +361,16 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
   liveState: 'disconnected',
   liveInfo: '',
   liveUrl: 'ws://127.0.0.1:8765',
+  recordingStats: {
+    active: false,
+    elapsedSec: 0,
+    msgCount: 0,
+    jointFrameCount: 0,
+    bytesRecorded: 0,
+  },
+  lastRecordedMcap: null,
+  ingestingRecordedMcap: false,
+  recordedIngestMessage: null,
 
   showOpenSourceModal: false,
   isDragOver: false,
@@ -563,7 +595,171 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
   },
 
   disconnectLive: () => {
+    if (liveRecordTicker !== null) {
+      window.clearInterval(liveRecordTicker);
+      liveRecordTicker = null;
+    }
+    if (liveRecorder.isRecording()) {
+      void liveRecorder.stop().then((artifact) => {
+        if (artifact) {
+          useStudioStore.setState({ lastRecordedMcap: artifact });
+        }
+      });
+    }
     liveClient?.disconnect();
-    set({ liveState: 'disconnected', liveInfo: '' });
+    set({
+      liveState: 'disconnected',
+      liveInfo: '',
+      recordingStats: {
+        active: false,
+        elapsedSec: 0,
+        msgCount: 0,
+        jointFrameCount: 0,
+        bytesRecorded: 0,
+      },
+    });
+  },
+
+  startLiveRecording: () => {
+    liveRecorder.start();
+    if (liveRecordTicker !== null) {
+      window.clearInterval(liveRecordTicker);
+    }
+    set({
+      lastRecordedMcap: null,
+      recordedIngestMessage: null,
+      recordingStats: liveRecorder.getStats(),
+    });
+    liveRecordTicker = window.setInterval(() => {
+      set({ recordingStats: liveRecorder.getStats() });
+    }, 250);
+  },
+
+  stopLiveRecording: async () => {
+    if (liveRecordTicker !== null) {
+      window.clearInterval(liveRecordTicker);
+      liveRecordTicker = null;
+    }
+    const artifact = await liveRecorder.stop();
+    set({
+      recordingStats: {
+        active: false,
+        elapsedSec: 0,
+        msgCount: 0,
+        jointFrameCount: 0,
+        bytesRecorded: 0,
+      },
+      lastRecordedMcap: artifact,
+      recordedIngestMessage: artifact
+        ? `录制完成：${artifact.jointFrameCount} 关节帧 · ${artifact.msgCount} 条消息`
+        : '未捕获到有效消息帧（请确认实时流已连接）',
+    });
+  },
+
+  clearRecordedMcap: () =>
+    set({ lastRecordedMcap: null, recordedIngestMessage: null, ingestingRecordedMcap: false }),
+
+  downloadRecordedMcap: () => {
+    const rec = get().lastRecordedMcap;
+    if (!rec) return;
+    const copy = new Uint8Array(rec.bytes.byteLength);
+    copy.set(rec.bytes);
+    const blob = new Blob([copy], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = rec.filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  replayRecordedMcap: async () => {
+    const rec = get().lastRecordedMcap;
+    if (!rec) return;
+    get().disconnectLive();
+    const copy = new Uint8Array(rec.bytes.byteLength);
+    copy.set(rec.bytes);
+    const file = new File([copy], rec.filename, { type: 'application/octet-stream' });
+    await get().openLocalFiles([file]);
+  },
+
+  uploadRecordedMcapToCloud: async () => {
+    const rec = get().lastRecordedMcap;
+    const { token, mode } = useAuthStore.getState();
+    if (!rec) return;
+    if (mode !== 'api' || !token) {
+      set({ recordedIngestMessage: '请先登录在线账号后再上传至云端数据湖' });
+      return;
+    }
+    set({ ingestingRecordedMcap: true, recordedIngestMessage: '正在计算 SHA-256 并初始化分片上传...' });
+    try {
+      const copy = new Uint8Array(rec.bytes.byteLength);
+      copy.set(rec.bytes);
+      const digest = await crypto.subtle.digest('SHA-256', copy.buffer);
+      const sha256 = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      const chunkSize = 512 * 1024;
+      const init = await apiClient.initMultipartUpload(token, {
+        filename: rec.filename,
+        content_type: 'application/octet-stream',
+        total_size: copy.byteLength,
+        chunk_size: chunkSize,
+        sha256,
+        dataset_name: 'episcope/live-recorded',
+        task_name: `真机实时录制 ${rec.filename}`,
+        fps: 30.0,
+      });
+
+      if (!init.deduplicated) {
+        const uploadedSet = new Set(init.uploaded_part_numbers);
+        for (let partNum = 1; partNum <= init.total_parts; partNum++) {
+          if (uploadedSet.has(partNum)) continue;
+          const start = (partNum - 1) * init.chunk_size;
+          const end = Math.min(start + init.chunk_size, copy.byteLength);
+          set({
+            recordedIngestMessage: `正在分片上传 MCAP (${partNum}/${init.total_parts})...`,
+          });
+          await apiClient.putUploadPart(
+            token,
+            init.upload_id,
+            partNum,
+            new Blob([copy.subarray(start, end)]),
+          );
+        }
+      }
+
+      set({ recordedIngestMessage: '正在合并 MCAP 并执行服务端转 Parquet + 自动预检...' });
+      const comp = await apiClient.completeMultipartUpload(token, init.upload_id);
+      const jobId = comp.job.id;
+
+      // Poll ingest job up to 25 seconds until ready / failed
+      let finalJob = comp.job;
+      for (let i = 0; i < 50; i++) {
+        if (finalJob.status === 'ready' || finalJob.status === 'failed') break;
+        await new Promise((r) => window.setTimeout(r, 500));
+        finalJob = await apiClient.fetchIngestJob(token, jobId);
+      }
+
+      if (finalJob.status === 'failed') {
+        throw new Error(finalJob.error_message || 'MCAP 云端入湖解析失败');
+      }
+
+      await useEpisodeStore.getState().refreshCatalog();
+      void useAuthStore.getState().refreshQuota();
+      if (finalJob.episode_id) {
+        get().disconnectLive();
+        await useEpisodeStore.getState().loadEpisodeById(finalJob.episode_id);
+      }
+      set({
+        ingestingRecordedMcap: false,
+        recordedIngestMessage: `✅ 已入湖云端：${finalJob.episode_code}（已自动转 Parquet 并完成预检）`,
+      });
+    } catch (err) {
+      set({
+        ingestingRecordedMcap: false,
+        recordedIngestMessage: err instanceof Error ? err.message : 'MCAP 入湖失败',
+      });
+    }
   },
 }));

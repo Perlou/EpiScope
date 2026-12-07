@@ -91,4 +91,4 @@ make dev-web
 make ci-local
 ```
 
-一次执行前端 `tsc`、`eslint`、`vitest`（**14 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**37 项**）。
+一次执行前端 `tsc`、`eslint`、`vitest`（**15 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**38 项**）。

@@ -181,15 +181,15 @@ export function UploadIngestModal({ open, onClose }: UploadIngestModalProps) {
               <div className="text-xs font-medium text-zinc-200">
                 {selectedFile
                   ? `已选择：${selectedFile.name} (${(selectedFile.size / 1024).toFixed(1)} KB)`
-                  : '选择或拖入 .parquet（新建 Episode 入湖）或 .mp4（挂载至当前轨迹并自动短 GOP 转码）'}
+                  : '选择或拖入 .parquet / .mcap（ROS 2 自动转 Parquet 入湖）或 .mp4（挂载至当前轨迹并短 GOP 转码）'}
               </div>
               <div className="text-[10.5px] font-mono text-zinc-500 mt-1">
-                支持 SHA-256 秒传去重 · 512KB 分片断点续传 · 后台 PyArrow 自动预检
+                支持 SHA-256 秒传去重 · 512KB 分片断点续传 · ROS 2 MCAP 归一化 · PyArrow 自动预检
               </div>
               <input
                 ref={fileRef}
                 type="file"
-                accept=".parquet,.mp4"
+                accept=".parquet,.mcap,.mp4"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
