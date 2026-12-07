@@ -1,4 +1,11 @@
 import type { DiagnosticLogEntry, TopicChannelInfo } from '@/core/DataSourceTypes';
+import {
+  decodeRos2CompressedImage,
+  decodeRos2JointState,
+  decodeRos2PointCloud2,
+  type DecodedRos2CompressedImage,
+  type DecodedRos2PointCloud2,
+} from '@/core/Ros2CdrDecoder';
 
 export type LiveConnectionState = 'disconnected' | 'connecting' | 'connected' | 'simulated' | 'error';
 
@@ -8,22 +15,55 @@ export interface LiveFrameEvent {
   action: Float32Array;
 }
 
+export interface LiveCameraFrameEvent {
+  topic: string;
+  image: DecodedRos2CompressedImage;
+}
+
 export interface FoxgloveLiveCallbacks {
   onStateChange: (state: LiveConnectionState, info?: string) => void;
   onTopics: (topics: TopicChannelInfo[]) => void;
   onFrame: (frame: LiveFrameEvent) => void;
+  onPointCloud?: (pc: DecodedRos2PointCloud2) => void;
+  onCameraFrame?: (frame: LiveCameraFrameEvent) => void;
   onDiagnostic: (entry: DiagnosticLogEntry) => void;
 }
 
+interface SubscribedChannelMeta {
+  channelId: number;
+  topic: string;
+  encoding: string;
+  schemaName: string;
+  msgCount: number;
+  windowCount: number;
+  windowBytes: number;
+}
+
+function classifyTopicKind(topic: string, schemaName: string): TopicChannelInfo['kind'] {
+  const s = `${topic} ${schemaName}`.toLowerCase();
+  if (s.includes('pointcloud')) return 'pointcloud';
+  if (s.includes('image') || s.includes('camera')) return 'image';
+  if (s.includes('jointstate') || s.includes('joint_state')) return 'joint_state';
+  if (s.includes('action') || s.includes('command')) return 'action';
+  if (s.includes('rosout') || s.includes('log') || s.includes('diagnostic')) return 'diagnostics';
+  if (s.includes('tf')) return 'tf';
+  return 'generic';
+}
+
 /**
- * Standard Foxglove WebSocket Protocol (`foxglove.websocket.v1`) live client
- * with built-in 30Hz simulated robot telemetry generator for hardware-free testing.
+ * Standard Foxglove WebSocket Protocol (`foxglove.websocket.v1`) live client supporting:
+ * - Real ROS 2 OMG CDR binary topics (`JointState`, `PointCloud2`, `CompressedImage`)
+ * - JSON telemetry & `/rosout` diagnostic logs
+ * - Built-in 30Hz hardware-free simulator fallback
  */
 export class FoxgloveLiveClient {
   private ws: WebSocket | null = null;
   private simTimer: number | null = null;
+  private statsTimer: number | null = null;
   private subSeq = 1;
-  private readonly subToTopic = new Map<number, { topic: string; encoding: string }>();
+  private readonly subToMeta = new Map<number, SubscribedChannelMeta>();
+  private topicsSnapshot: TopicChannelInfo[] = [];
+  private latestAction: Float32Array | null = null;
   private readonly callbacks: FoxgloveLiveCallbacks;
   private readonly decoder = new TextDecoder('utf-8');
   private startPerfMs = 0;
@@ -49,8 +89,9 @@ export class FoxgloveLiveClient {
           timestampSec: 0,
           level: 'INFO',
           node: '/foxglove_bridge',
-          message: `已建立 Foxglove WebSocket 连接: ${wsUrl}`,
+          message: `已建立 Foxglove WebSocket (v1 + ROS 2 CDR) 连接: ${wsUrl}`,
         });
+        this.startTopicStatsTicker();
       };
 
       ws.onmessage = (ev) => {
@@ -62,12 +103,16 @@ export class FoxgloveLiveClient {
       };
 
       ws.onerror = () => {
-        this.callbacks.onStateChange('error', `无法连接至 ${wsUrl}（请确认 foxglove_bridge 已运行）`);
+        this.callbacks.onStateChange(
+          'error',
+          `无法连接至 ${wsUrl}（请先运行 make sim-robot 或 ROS 2 foxglove_bridge）`,
+        );
       };
 
       ws.onclose = () => {
         if (this.ws === ws) {
           this.ws = null;
+          this.stopTopicStatsTicker();
           this.callbacks.onStateChange('disconnected');
         }
       };
@@ -85,7 +130,7 @@ export class FoxgloveLiveClient {
   public startSimulatedLive(): void {
     this.disconnect();
     this.startPerfMs = performance.now();
-    this.callbacks.onStateChange('simulated', 'sim://panda-rig-01 (30Hz 实时推流)');
+    this.callbacks.onStateChange('simulated', 'sim://panda-rig-01 (30Hz 浏览器内模拟流)');
 
     const simTopics: TopicChannelInfo[] = [
       {
@@ -163,6 +208,39 @@ export class FoxgloveLiveClient {
     }, 33);
   }
 
+  private startTopicStatsTicker(): void {
+    this.stopTopicStatsTicker();
+    this.statsTimer = window.setInterval(() => {
+      if (this.topicsSnapshot.length === 0) return;
+      const updated = this.topicsSnapshot.map((topic) => {
+        for (const meta of this.subToMeta.values()) {
+          if (`ws-ch-${meta.channelId}` === topic.id) {
+            const hz = meta.windowCount;
+            const kbps = Number(((meta.windowBytes * 8) / 1000).toFixed(1));
+            meta.windowCount = 0;
+            meta.windowBytes = 0;
+            return {
+              ...topic,
+              messageCount: meta.msgCount,
+              hz,
+              bandwidthKbps: kbps,
+            };
+          }
+        }
+        return topic;
+      });
+      this.topicsSnapshot = updated;
+      this.callbacks.onTopics(updated);
+    }, 1000);
+  }
+
+  private stopTopicStatsTicker(): void {
+    if (this.statsTimer !== null) {
+      window.clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+  }
+
   private handleJsonControlMessage(raw: string): void {
     try {
       const msg = JSON.parse(raw) as Record<string, unknown>;
@@ -173,7 +251,7 @@ export class FoxgloveLiveClient {
         this.callbacks.onStateChange('connected', name);
       } else if (op === 'advertise' && Array.isArray(msg.channels)) {
         const subs: Array<{ id: number; channelId: number }> = [];
-        const topics: TopicChannelInfo[] = [];
+        const topics: TopicChannelInfo[] = [...this.topicsSnapshot];
 
         for (const ch of msg.channels as Array<Record<string, unknown>>) {
           const channelId = Number(ch.id);
@@ -182,22 +260,34 @@ export class FoxgloveLiveClient {
           const encoding = String(ch.encoding ?? 'json');
 
           const subId = this.subSeq++;
-          this.subToTopic.set(subId, { topic, encoding });
+          this.subToMeta.set(subId, {
+            channelId,
+            topic,
+            encoding,
+            schemaName,
+            msgCount: 0,
+            windowCount: 0,
+            windowBytes: 0,
+          });
           subs.push({ id: subId, channelId });
 
-          topics.push({
-            id: `ws-ch-${channelId}`,
-            name: topic,
-            schemaName,
-            encoding,
-            messageCount: 0,
-            hz: 0,
-            bandwidthKbps: 0,
-            kind: topic.includes('joint') ? 'joint_state' : 'generic',
-            fields: [`schema:${schemaName}`],
-          });
+          const idStr = `ws-ch-${channelId}`;
+          if (!topics.some((t) => t.id === idStr)) {
+            topics.push({
+              id: idStr,
+              name: topic,
+              schemaName,
+              encoding,
+              messageCount: 0,
+              hz: 0,
+              bandwidthKbps: 0,
+              kind: classifyTopicKind(topic, schemaName),
+              fields: [`schema:${schemaName}`, `encoding:${encoding}`],
+            });
+          }
         }
 
+        this.topicsSnapshot = topics;
         this.callbacks.onTopics(topics);
         if (this.ws && subs.length > 0) {
           this.ws.send(JSON.stringify({ op: 'subscribe', subscriptions: subs }));
@@ -208,27 +298,91 @@ export class FoxgloveLiveClient {
     }
   }
 
-  private handleBinaryMessage(buffer: ArrayBuffer): void {
+  /**
+   * Publicly testable binary Message Data (opcode 0x01) dispatcher for ROS 2 CDR & JSON frames.
+   */
+  public handleBinaryMessage(buffer: ArrayBuffer): void {
     if (buffer.byteLength < 13) return;
     const view = new DataView(buffer);
     const opcode = view.getUint8(0);
     if (opcode !== 0x01) return; // Message Data opcode
 
     const subId = view.getUint32(1, true);
-    const info = this.subToTopic.get(subId);
-    if (!info || info.encoding !== 'json') return;
+    const meta = this.subToMeta.get(subId);
+    if (!meta) return;
 
     const payloadBytes = new Uint8Array(buffer, 13);
-    try {
-      const obj = JSON.parse(this.decoder.decode(payloadBytes)) as Record<string, unknown>;
-      const t = (performance.now() - this.startPerfMs) / 1000;
-      if (Array.isArray(obj.position)) {
-        const arr = (obj.position as unknown[]).map(Number);
-        const joints = new Float32Array(arr);
-        this.callbacks.onFrame({ timestampSec: t, joints, action: joints });
+    meta.msgCount += 1;
+    meta.windowCount += 1;
+    meta.windowBytes += payloadBytes.byteLength;
+
+    const t = (performance.now() - this.startPerfMs) / 1000;
+    const schemaLower = meta.schemaName.toLowerCase();
+    const topicLower = meta.topic.toLowerCase();
+
+    if (meta.encoding === 'cdr') {
+      try {
+        if (schemaLower.includes('jointstate') || topicLower.includes('joint_state')) {
+          const decoded = decodeRos2JointState(payloadBytes);
+          const joints = new Float32Array(decoded.positions);
+          const action =
+            this.latestAction && this.latestAction.length === joints.length
+              ? this.latestAction
+              : joints;
+          this.callbacks.onFrame({ timestampSec: t, joints, action });
+        } else if (schemaLower.includes('pointcloud2') || topicLower.includes('point')) {
+          const pc = decodeRos2PointCloud2(payloadBytes);
+          if (pc.pointCount > 0) {
+            this.callbacks.onPointCloud?.(pc);
+          }
+        } else if (schemaLower.includes('compressedimage') || topicLower.includes('compressed')) {
+          const img = decodeRos2CompressedImage(payloadBytes);
+          if (img.data.byteLength > 0) {
+            this.callbacks.onCameraFrame?.({ topic: meta.topic, image: img });
+          }
+        }
+      } catch {
+        // Ignore malformed CDR packets without crashing 30Hz stream
       }
-    } catch {
-      // ignore non-JSON payload
+      return;
+    }
+
+    if (meta.encoding === 'json') {
+      try {
+        const obj = JSON.parse(this.decoder.decode(payloadBytes)) as Record<string, unknown>;
+        if (schemaLower.includes('log') || topicLower.includes('rosout')) {
+          const rawLvl = String(obj.level ?? 'INFO').toUpperCase();
+          const level: DiagnosticLogEntry['level'] =
+            rawLvl.includes('ERR') || rawLvl === '40'
+              ? 'ERROR'
+              : rawLvl.includes('WARN') || rawLvl === '30'
+                ? 'WARN'
+                : 'INFO';
+          this.callbacks.onDiagnostic({
+            id: `ws-log-${meta.msgCount}-${Date.now()}`,
+            timestampSec: Number(t.toFixed(2)),
+            level,
+            node: String(obj.name ?? meta.topic),
+            message: String(obj.msg ?? obj.message ?? ''),
+          });
+          return;
+        }
+        if (Array.isArray(obj.position)) {
+          const arr = (obj.position as unknown[]).map(Number);
+          const vec = new Float32Array(arr);
+          if (topicLower.includes('action') || schemaLower.includes('command')) {
+            this.latestAction = vec;
+          } else {
+            this.callbacks.onFrame({
+              timestampSec: t,
+              joints: vec,
+              action: this.latestAction ?? vec,
+            });
+          }
+        }
+      } catch {
+        // ignore non-JSON payload
+      }
     }
   }
 
@@ -237,11 +391,14 @@ export class FoxgloveLiveClient {
       window.clearInterval(this.simTimer);
       this.simTimer = null;
     }
+    this.stopTopicStatsTicker();
     if (this.ws) {
       this.ws.close();
       this.ws = null;
     }
-    this.subToTopic.clear();
+    this.subToMeta.clear();
+    this.topicsSnapshot = [];
+    this.latestAction = null;
     this.callbacks.onStateChange('disconnected');
   }
 }

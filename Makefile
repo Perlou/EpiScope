@@ -1,4 +1,4 @@
-.PHONY: dev-web build-web test-web typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test
+.PHONY: dev-web build-web test-web typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test sim-robot sim-robot-aloha
 
 dev-web:
 	pnpm --filter @episcope/web dev
@@ -49,3 +49,9 @@ license-keygen:
 
 smoke-test:
 	cd apps/api && .venv/bin/python scripts/smoke_test.py --base-url http://127.0.0.1:8001 --web-url http://localhost:5173
+
+sim-robot:
+	cd apps/api && .venv/bin/python scripts/ros2_foxglove_sim.py --host 127.0.0.1 --port 8765 --robot franka --hz 30
+
+sim-robot-aloha:
+	cd apps/api && .venv/bin/python scripts/ros2_foxglove_sim.py --host 127.0.0.1 --port 8765 --robot aloha --hz 30

@@ -1,5 +1,6 @@
 import { McapWriter } from '@mcap/core';
 import { describe, expect, it } from 'vitest';
+import { FoxgloveLiveClient } from '@/core/FoxgloveLiveClient';
 import { parseMcapBytes } from '@/core/McapParser';
 import {
   decodeRos2CompressedImage,
@@ -137,5 +138,96 @@ describe('Track A — ROS 2 CDR Binary Codec & MCAP PointCloud2', () => {
     expect(parsed.pointCloud!.pointCount).toBe(3);
     expect(parsed.pointCloud!.topic).toBe('/camera/depth/points');
     expect(parsed.topics.some((t) => t.encoding === 'cdr' && t.kind === 'pointcloud')).toBe(true);
+  });
+
+  it('decodes Foxglove WebSocket v1 binary opcode 0x01 carrying ROS 2 CDR & /rosout', () => {
+    let jointsLen = 0;
+    let pcCount = 0;
+    let camBytes = 0;
+    let logLevel = '';
+
+    const client = new FoxgloveLiveClient({
+      onStateChange: () => {},
+      onTopics: () => {},
+      onFrame: (f) => {
+        jointsLen = f.joints.length;
+      },
+      onPointCloud: (pc) => {
+        pcCount = pc.pointCount;
+      },
+      onCameraFrame: (cam) => {
+        camBytes = cam.image.data.byteLength;
+      },
+      onDiagnostic: (entry) => {
+        logLevel = entry.level;
+      },
+    });
+
+    // Simulate server advertise control frame directly into private handler
+    const internal = client as unknown as { handleJsonControlMessage: (s: string) => void };
+    internal.handleJsonControlMessage(
+      JSON.stringify({
+        op: 'advertise',
+        channels: [
+          { id: 1, topic: '/joint_states', encoding: 'cdr', schemaName: 'sensor_msgs/msg/JointState' },
+          { id: 2, topic: '/camera/depth/points', encoding: 'cdr', schemaName: 'sensor_msgs/msg/PointCloud2' },
+          { id: 3, topic: '/camera/top/image_raw/compressed', encoding: 'cdr', schemaName: 'sensor_msgs/msg/CompressedImage' },
+          { id: 4, topic: '/rosout', encoding: 'json', schemaName: 'rcl_interfaces/msg/Log' },
+        ],
+      }),
+    );
+
+    const wrap = (subId: number, payload: Uint8Array): ArrayBuffer => {
+      const buf = new ArrayBuffer(13 + payload.byteLength);
+      const dv = new DataView(buf);
+      dv.setUint8(0, 0x01);
+      dv.setUint32(1, subId, true);
+      new Uint8Array(buf, 13).set(payload);
+      return buf;
+    };
+
+    client.handleBinaryMessage(
+      wrap(
+        1,
+        encodeRos2JointState({
+          stampSec: 1.0,
+          names: ['panda_joint1', 'panda_joint2'],
+          positions: [0.25, -0.5],
+        }),
+      ),
+    );
+    client.handleBinaryMessage(
+      wrap(
+        2,
+        encodeRos2PointCloud2({
+          stampSec: 1.0,
+          xyz: new Float32Array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]),
+          rgb: new Uint8Array([255, 0, 0, 0, 255, 0]),
+        }),
+      ),
+    );
+    client.handleBinaryMessage(
+      wrap(
+        3,
+        encodeRos2CompressedImage({
+          stampSec: 1.0,
+          format: 'png',
+          data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+        }),
+      ),
+    );
+    client.handleBinaryMessage(
+      wrap(
+        4,
+        new TextEncoder().encode(
+          JSON.stringify({ level: 'ERROR', name: '/safety_monitor', msg: 'torque spike' }),
+        ),
+      ),
+    );
+
+    expect(jointsLen).toBe(2);
+    expect(pcCount).toBe(2);
+    expect(camBytes).toBe(4);
+    expect(logLevel).toBe('ERROR');
   });
 });

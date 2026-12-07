@@ -5,7 +5,11 @@ import type { PointCloudColorMode } from '@/core/PointCloudLayer';
 import { SceneEngine, type CameraPreset } from '@/core/SceneEngine';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
-import { subscribeLiveJointPose, useStudioStore } from '@/store/useStudioStore';
+import {
+  subscribeLiveJointPose,
+  subscribeLivePointCloud,
+  useStudioStore,
+} from '@/store/useStudioStore';
 import { useThemeStore } from '@/store/useThemeStore';
 
 const PRESETS: Array<{ id: CameraPreset; label: string }> = [
@@ -68,6 +72,11 @@ export function Viewport3DPanel() {
       engine.applyPoseAndSyncTf(joints);
     });
 
+    const unsubLivePc = subscribeLivePointCloud((pc) => {
+      engine.pointCloud.setPointCloud(pc.xyz, pc.rgb);
+      engine.pointCloud.setVisible(true);
+    });
+
     const unsubHighlight = masterClock.subscribeHighlight((ev) => {
       engine.rig.highlightJoint(ev.jointName);
       setHighlight(ev);
@@ -76,6 +85,7 @@ export function Viewport3DPanel() {
     return () => {
       unsubTick();
       unsubLive();
+      unsubLivePc();
       unsubHighlight();
       engine.dispose();
       engineRef.current = null;

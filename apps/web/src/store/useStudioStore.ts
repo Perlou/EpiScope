@@ -8,7 +8,12 @@ import {
   type DiagnosticLogEntry,
   type TopicChannelInfo,
 } from '@/core/DataSourceTypes';
-import { FoxgloveLiveClient, type LiveConnectionState } from '@/core/FoxgloveLiveClient';
+import {
+  FoxgloveLiveClient,
+  type LiveCameraFrameEvent,
+  type LiveConnectionState,
+} from '@/core/FoxgloveLiveClient';
+import type { DecodedRos2PointCloud2 } from '@/core/Ros2CdrDecoder';
 import { masterClock } from '@/core/MasterClock';
 import type { PointCloudColorMode } from '@/core/PointCloudLayer';
 import { encodeRos2JointState, encodeRos2PointCloud2 } from '@/core/Ros2CdrDecoder';
@@ -70,12 +75,28 @@ interface StudioStoreState {
 
 let liveClient: FoxgloveLiveClient | null = null;
 const liveSubscribers = new Set<(joints: Float32Array, timestampSec: number) => void>();
+const livePointCloudSubscribers = new Set<(pc: DecodedRos2PointCloud2) => void>();
+const liveCameraSubscribers = new Set<(frame: LiveCameraFrameEvent) => void>();
 
 export function subscribeLiveJointPose(
   fn: (joints: Float32Array, timestampSec: number) => void,
 ): () => void {
   liveSubscribers.add(fn);
   return () => liveSubscribers.delete(fn);
+}
+
+export function subscribeLivePointCloud(
+  fn: (pc: DecodedRos2PointCloud2) => void,
+): () => void {
+  livePointCloudSubscribers.add(fn);
+  return () => livePointCloudSubscribers.delete(fn);
+}
+
+export function subscribeLiveCameraFrame(
+  fn: (frame: LiveCameraFrameEvent) => void,
+): () => void {
+  liveCameraSubscribers.add(fn);
+  return () => liveCameraSubscribers.delete(fn);
 }
 
 function getOrCreateLiveClient(): FoxgloveLiveClient {
@@ -99,6 +120,19 @@ function getOrCreateLiveClient(): FoxgloveLiveClient {
       onFrame: (frame) => {
         for (const fn of liveSubscribers) {
           fn(frame.joints, frame.timestampSec);
+        }
+      },
+      onPointCloud: (pc) => {
+        if (!useStudioStore.getState().showPointCloud) {
+          useStudioStore.setState({ showPointCloud: true });
+        }
+        for (const fn of livePointCloudSubscribers) {
+          fn(pc);
+        }
+      },
+      onCameraFrame: (frame) => {
+        for (const fn of liveCameraSubscribers) {
+          fn(frame);
         }
       },
       onDiagnostic: (entry) => {
@@ -304,7 +338,7 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
 
   liveState: 'disconnected',
   liveInfo: '',
-  liveUrl: 'ws://localhost:8765',
+  liveUrl: 'ws://127.0.0.1:8765',
 
   showOpenSourceModal: false,
   isDragOver: false,

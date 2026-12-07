@@ -162,8 +162,9 @@ export function OpenSourceModal() {
             <div className="space-y-3">
               <div className="text-xs text-zinc-400 leading-relaxed">
                 遵循标准 <span className="font-mono text-violet-300">foxglove.websocket.v1</span>{' '}
-                协议，直连 ROS 2 <span className="font-mono text-zinc-300">foxglove_bridge</span>{' '}
-                或真机遥操作网关实时查看 3D 姿态与诊断流。
+                协议，原生支持 <span className="font-mono text-emerald-300">ROS 2 CDR</span>{' '}
+                二进制解码（JointState / PointCloud2 / CompressedImage）与 `/rosout` 诊断日志。
+                本地一键启动推流器：<code className="px-1.5 py-0.5 rounded bg-surface-950 text-violet-300">make sim-robot</code>
               </div>
 
               <div className="flex gap-2">
@@ -171,12 +172,15 @@ export function OpenSourceModal() {
                   type="text"
                   value={wsInput}
                   onChange={(e) => setWsInput(e.target.value)}
-                  placeholder="ws://192.168.1.100:8765"
+                  placeholder="ws://127.0.0.1:8765"
                   className="flex-1 rounded bg-surface-950 border border-surface-700 px-3 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-violet-500"
                 />
                 <button
                   type="button"
-                  onClick={() => connectFoxgloveWs(wsInput)}
+                  onClick={() => {
+                    connectFoxgloveWs(wsInput);
+                    setShow(false);
+                  }}
                   className="px-3.5 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <Wifi className="w-3.5 h-3.5" /> 连接真机

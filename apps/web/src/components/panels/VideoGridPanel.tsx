@@ -15,6 +15,7 @@ import { SyntheticCameraRenderer } from '@/mocks/SyntheticCameraRenderer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
+import { subscribeLiveCameraFrame, useStudioStore } from '@/store/useStudioStore';
 import type { AnomalyCategory } from '@/workers/types';
 
 const CAM_LABELS: Record<string, string> = {
@@ -55,6 +56,13 @@ export function VideoGridPanel() {
   const topCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const wristCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const liveImgRef = useRef<HTMLImageElement | null>(null);
+  const liveLabelRef = useRef<HTMLSpanElement | null>(null);
+  const liveBlobUrlRef = useRef<string | null>(null);
+  const liveFrameCountRef = useRef<number>(0);
+
+  const liveState = useStudioStore((s) => s.liveState);
+  const [hasLiveImage, setHasLiveImage] = useState(false);
 
   // Interactive Zoom / Pan & 2D BBox Annotation state
   const [zoom, setZoom] = useState(1);
@@ -84,6 +92,50 @@ export function VideoGridPanel() {
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }, [activeMeta?.episodeId]);
+
+  useEffect(() => {
+    if (liveState !== 'connected') {
+      setHasLiveImage(false);
+      liveFrameCountRef.current = 0;
+      if (liveBlobUrlRef.current) {
+        URL.revokeObjectURL(liveBlobUrlRef.current);
+        liveBlobUrlRef.current = null;
+      }
+      return;
+    }
+
+    const unsubCam = subscribeLiveCameraFrame(({ topic, image }) => {
+      const mime = image.format.toLowerCase().includes('png') ? 'image/png' : 'image/jpeg';
+      const bytes = new Uint8Array(image.data.byteLength);
+      bytes.set(image.data);
+      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      const prev = liveBlobUrlRef.current;
+      liveBlobUrlRef.current = url;
+
+      if (liveImgRef.current) {
+        liveImgRef.current.src = url;
+      }
+      if (prev) {
+        URL.revokeObjectURL(prev);
+      }
+
+      liveFrameCountRef.current += 1;
+      if (liveLabelRef.current) {
+        liveLabelRef.current.textContent = `LIVE CDR · ${topic} (#${liveFrameCountRef.current})`;
+      }
+      if (liveFrameCountRef.current === 1) {
+        setHasLiveImage(true);
+      }
+    });
+
+    return () => {
+      unsubCam();
+      if (liveBlobUrlRef.current) {
+        URL.revokeObjectURL(liveBlobUrlRef.current);
+        liveBlobUrlRef.current = null;
+      }
+    };
+  }, [liveState]);
 
   useEffect(() => {
     if (!useRealVideos) return;
@@ -294,7 +346,7 @@ export function VideoGridPanel() {
           <Video className="w-3.5 h-3.5 text-violet-400" />
           <span className="font-medium text-zinc-200">多视角相机</span>
           <span className="font-mono text-[10px] text-zinc-400">
-            ({useRealVideos ? 'Range 206' : '合成流'})
+            ({hasLiveImage ? 'ROS 2 CDR LIVE' : useRealVideos ? 'Range 206' : '合成流'})
           </span>
         </div>
 
@@ -376,6 +428,26 @@ export function VideoGridPanel() {
         onMouseUp={handleViewportMouseUp}
         onMouseLeave={handleViewportMouseUp}
       >
+        {liveState === 'connected' && (
+          <div
+            className={`relative rounded border border-emerald-500/50 bg-black overflow-hidden flex items-center justify-center select-none ${
+              hasLiveImage ? 'min-h-[170px]' : 'hidden'
+            }`}
+          >
+            <img
+              ref={liveImgRef}
+              alt="ROS 2 Live CompressedImage"
+              className="w-full h-full object-contain pointer-events-none"
+            />
+            <span
+              ref={liveLabelRef}
+              className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-950/90 text-[10px] font-mono text-emerald-300 border border-emerald-500/40 pointer-events-none"
+            >
+              LIVE CDR · /camera/top/image_raw/compressed
+            </span>
+          </div>
+        )}
+
         {camerasToRender.map((cam) => (
           <div
             key={cam.id}

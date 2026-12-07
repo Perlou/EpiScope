@@ -11,6 +11,7 @@
 | **[docs/DESIGN.md](./docs/DESIGN.md)** | 系统与详细技术设计（SoA、ROS 2 CDR、Ed25519、BYOC SigV4、VLM 与数据库设计） |
 | **[docs/ENTERPRISE_ROADMAP.md](./docs/ENTERPRISE_ROADMAP.md)** | 商业模式、定价策略、毛利红线与 M1–M4 + Track A/C/B 落地状态 |
 | **[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)** | 生产部署与离线私有化运维手册（Docker / K8s Helm / Ed25519 / BYOC / SSO / Prometheus） |
+| **[docs/ROS2_LIVE_GUIDE.md](./docs/ROS2_LIVE_GUIDE.md)** | 真机 ROS 2 Foxglove WebSocket (`foxglove.websocket.v1` + CDR) 实时联调指南 |
 | **[packages/episcope-sdk/README.md](./packages/episcope-sdk/README.md)** | 官方 Python SDK 与 `episcope` CLI 开发者使用指南 |
 
 ---
@@ -90,4 +91,4 @@ make dev-web
 make ci-local
 ```
 
-一次执行前端 `tsc`、`eslint`、`vitest`（**13 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**30 项**）。
+一次执行前端 `tsc`、`eslint`、`vitest`（**14 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**33 项**）。
