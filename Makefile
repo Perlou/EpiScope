@@ -1,4 +1,4 @@
-.PHONY: dev-web build-web test-web test-e2e typecheck-web lint-web dev-api dev-worker seed-api test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test sim-robot sim-robot-aloha
+.PHONY: dev-web build-web test-web test-e2e typecheck-web lint-web dev-api dev-worker seed-api import-hf test-api lint-api up down logs ci-local init-prod-env license-keygen smoke-test sim-robot sim-robot-aloha
 
 dev-web:
 	pnpm --filter @episcope/web dev
@@ -26,6 +26,9 @@ dev-worker:
 
 seed-api:
 	cd apps/api && .venv/bin/python scripts/seed.py
+
+import-hf:
+	cd apps/api && .venv/bin/python scripts/ingest_lerobot.py --repo lerobot/aloha_sim_insertion_human --count 2
 
 test-api:
 	cd apps/api && .venv/bin/pytest -v

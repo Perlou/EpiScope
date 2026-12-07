@@ -12,6 +12,7 @@
 | **[docs/ENTERPRISE_ROADMAP.md](./docs/ENTERPRISE_ROADMAP.md)** | 商业模式、定价策略、毛利红线与 M1–M4 + Track A/C/B 落地状态 |
 | **[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)** | 生产部署与离线私有化运维手册（Docker / K8s Helm / Ed25519 / BYOC / SSO / Prometheus） |
 | **[docs/ROS2_LIVE_GUIDE.md](./docs/ROS2_LIVE_GUIDE.md)** | 真机 ROS 2 Foxglove WebSocket (`foxglove.websocket.v1` + CDR) 实时联调指南 |
+| **[docs/DEMO_SCRIPT.md](./docs/DEMO_SCRIPT.md)** | 3 分钟客户与投资人高光演示剧本（真机数据 + 实时录包 + AI 质检 + 商业闭环） |
 | **[packages/episcope-sdk/README.md](./packages/episcope-sdk/README.md)** | 官方 Python SDK 与 `episcope` CLI 开发者使用指南 |
 
 ---
@@ -92,4 +93,4 @@ make ci-local
 make test-e2e   # 启动前后端与 ROS 2 推流器后运行 Playwright 真浏览器 E2E（4 条全栈链路）
 ```
 
-一次执行前端 `tsc`、`eslint`、`vitest`（**15 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**38 项**）；另含 **4 项 Playwright 真浏览器 E2E 全栈测试**并已接入 GitHub Actions CI。
+一次执行前端 `tsc`、`eslint`、`vitest`（**15 项**）、`vite build` 以及后端 + Alembic + SDK `ruff check` 与 `pytest`（**40 项**）；另含 **4 项 Playwright 真浏览器 E2E 全栈测试**并已接入 GitHub Actions CI。
