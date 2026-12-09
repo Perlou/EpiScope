@@ -194,6 +194,15 @@ test.describe('EpiScope 2.1 — Full-Stack Browser E2E Suite', () => {
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThan(100);
 
+    // 5c. Switch to Unitree G1 17-DoF Humanoid dataset and verify Torso/Arms pills + 3D URDF
+    await datasetSelect.selectOption('unitree_g1/humanoid_box_handover');
+    await page.getByRole('button', { name: /EP-2026-0029/ }).click();
+    await expect(page.getByRole('button', { name: '躯干', exact: true })).toBeVisible({
+      timeout: 8_000,
+    });
+    await expect(page.locator('video').first()).toBeVisible({ timeout: 10_000 });
+    await expect(canvas).toBeVisible();
+
     expect(errors).toEqual([]);
   });
 });

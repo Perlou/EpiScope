@@ -88,6 +88,53 @@ ALOHA_JOINTS = [
     "right_gripper",
 ]
 
+UR5E_JOINTS = [
+    "shoulder_pan_joint",
+    "shoulder_lift_joint",
+    "elbow_joint",
+    "wrist_1_joint",
+    "wrist_2_joint",
+    "wrist_3_joint",
+    "gripper_joint",
+]
+
+SO100_JOINTS = [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+    "gripper",
+]
+
+G1_JOINTS = [
+    "waist_yaw_joint",
+    "waist_roll_joint",
+    "waist_pitch_joint",
+    "left_shoulder_pitch_joint",
+    "left_shoulder_roll_joint",
+    "left_shoulder_yaw_joint",
+    "left_elbow_joint",
+    "left_wrist_roll_joint",
+    "left_wrist_pitch_joint",
+    "left_wrist_yaw_joint",
+    "right_shoulder_pitch_joint",
+    "right_shoulder_roll_joint",
+    "right_shoulder_yaw_joint",
+    "right_elbow_joint",
+    "right_wrist_roll_joint",
+    "right_wrist_pitch_joint",
+    "right_wrist_yaw_joint",
+]
+
+ROBOT_PROFILE_MAP: dict[str, tuple[str, list[str], int]] = {
+    "franka_panda": ("/robots/panda/panda_primitive.urdf", PANDA_JOINTS, 8),
+    "aloha_bimanual": ("/robots/aloha/aloha_bimanual.urdf", ALOHA_JOINTS, 14),
+    "ur5e": ("/robots/ur5e/ur5e_gripper.urdf", UR5E_JOINTS, 7),
+    "so100": ("/robots/so100/so100_arm.urdf", SO100_JOINTS, 6),
+    "unitree_g1": ("/robots/g1/unitree_g1_upper.urdf", G1_JOINTS, 17),
+}
+
 SEED_USERS = [
     ("admin@episcope.dev", "系统管理员", UserRole.ADMIN),
     ("reviewer@episcope.dev", "质检工程师", UserRole.REVIEWER),
@@ -365,6 +412,78 @@ SEED_EPISODES = [
         "anomalies": {"drop": True, "spike_joint": 10, "err_joint": None},
         "status": QAStatus.PENDING,
     },
+    # --- UR5e 工业 6-DoF 机械臂 + 并行夹爪 ---
+    {
+        "code": "EP-2026-0025",
+        "dataset": "ur5e/industrial_bin_pick",
+        "robot": "ur5e",
+        "task": "UR5e 工业料箱无序分拣与码垛（6-DoF + 夹爪）",
+        "fps": 30.0,
+        "duration": 16.0,
+        "seed": 1025,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+        "video": True,
+    },
+    {
+        "code": "EP-2026-0026",
+        "dataset": "ur5e/industrial_bin_pick",
+        "robot": "ur5e",
+        "task": "UR5e 汽车线束插接（腕部速度突变待复核）",
+        "fps": 30.0,
+        "duration": 14.0,
+        "seed": 1026,
+        "anomalies": {"drop": False, "spike_joint": 3, "err_joint": 2},
+        "status": QAStatus.PENDING,
+    },
+    # --- LeRobot SO-100 开源桌面 6-DoF 机械臂 ---
+    {
+        "code": "EP-2026-0027",
+        "dataset": "so100/desktop_lego_sort",
+        "robot": "so100",
+        "task": "SO-100 开源桌面臂积木颜色分类（6-DoF 遥操）",
+        "fps": 30.0,
+        "duration": 15.0,
+        "seed": 1027,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+        "video": True,
+    },
+    {
+        "code": "EP-2026-0028",
+        "dataset": "so100/desktop_lego_sort",
+        "robot": "so100",
+        "task": "SO-100 桌面笔筒归位（轻微舵机跟踪滞后）",
+        "fps": 30.0,
+        "duration": 13.0,
+        "seed": 1028,
+        "anomalies": {"drop": True, "spike_joint": None, "err_joint": 2},
+        "status": QAStatus.IN_REVIEW,
+    },
+    # --- Unitree G1 17-DoF 人形双臂+腰部躯干 ---
+    {
+        "code": "EP-2026-0029",
+        "dataset": "unitree_g1/humanoid_box_handover",
+        "robot": "unitree_g1",
+        "task": "Unitree G1 人形双臂协同搬运与转向递送（17-DoF）",
+        "fps": 50.0,
+        "duration": 16.0,
+        "seed": 1029,
+        "anomalies": {"drop": False, "spike_joint": None, "err_joint": None},
+        "status": QAStatus.APPROVED,
+        "video": True,
+    },
+    {
+        "code": "EP-2026-0030",
+        "dataset": "unitree_g1/humanoid_box_handover",
+        "robot": "unitree_g1",
+        "task": "Unitree G1 货架高位抓取（左肘速度突变待复核）",
+        "fps": 50.0,
+        "duration": 14.0,
+        "seed": 1030,
+        "anomalies": {"drop": True, "spike_joint": 6, "err_joint": 13},
+        "status": QAStatus.PENDING,
+    },
 ]
 
 
@@ -391,7 +510,42 @@ def build_lerobot_parquet_bytes(
     kept = [i for i in range(raw_frames) if i not in drop_set]
     n = len(kept)
 
-    if dof == 14:
+    if dof == 17:
+        # Unitree G1 upper body: 3 waist + 7 left arm + 7 right arm
+        base_pose = np.array(
+            [
+                0.0, 0.0, 0.06,
+                -0.35, 0.22, 0.05, 0.65, 0.0, 0.15, 0.0,
+                -0.35, -0.22, -0.05, 0.65, 0.0, 0.15, 0.0,
+            ],
+            dtype=np.float32,
+        )
+        amp = np.array(
+            [
+                0.28, 0.06, 0.08,
+                0.42, 0.18, 0.22, 0.36, 0.25, 0.20, 0.18,
+                0.42, 0.18, 0.22, 0.36, 0.25, 0.20, 0.18,
+            ],
+            dtype=np.float32,
+        )
+        freq = np.array(
+            [
+                0.15, 0.18, 0.14,
+                0.24, 0.21, 0.27, 0.29, 0.31, 0.26, 0.22,
+                0.24, 0.21, 0.27, 0.29, 0.31, 0.26, 0.22,
+            ],
+            dtype=np.float32,
+        )
+        phase = np.array(
+            [
+                0.0, 0.4, 0.8,
+                0.0, 0.5, 1.1, 0.7, 1.3, 0.9, 1.5,
+                1.0, 1.5, 2.1, 1.7, 2.3, 1.9, 2.5,
+            ],
+            dtype=np.float32,
+        )
+        gripper_indices: set[int] = set()
+    elif dof == 14:
         base_pose = np.array(
             [0.0, -0.35, 0.82, 0.0, 0.42, 0.0, 0.035] * 2, dtype=np.float32
         )
@@ -402,6 +556,20 @@ def build_lerobot_parquet_bytes(
             dtype=np.float32,
         )
         gripper_indices = {6, 13}
+    elif dof == 7:
+        # UR5e 6-DoF + gripper
+        base_pose = np.array([0.0, 0.45, 0.95, -0.55, 0.25, 0.0, 0.024], dtype=np.float32)
+        amp = np.array([0.62, 0.34, 0.42, 0.38, 0.44, 0.55, 0.016], dtype=np.float32)
+        freq = np.array([0.20, 0.27, 0.24, 0.31, 0.28, 0.34, 0.17], dtype=np.float32)
+        phase = np.array([0.0, 0.6, 1.1, 0.4, 1.2, 0.8, 0.0], dtype=np.float32)
+        gripper_indices = {6}
+    elif dof == 6:
+        # SO-100 6-DoF desktop arm
+        base_pose = np.array([0.0, 0.35, 0.55, 0.32, 0.0, 0.25], dtype=np.float32)
+        amp = np.array([0.58, 0.32, 0.40, 0.35, 0.52, 0.35], dtype=np.float32)
+        freq = np.array([0.23, 0.29, 0.26, 0.32, 0.35, 0.19], dtype=np.float32)
+        phase = np.array([0.0, 0.5, 1.2, 0.8, 1.5, 0.2], dtype=np.float32)
+        gripper_indices = set()
     else:
         base_pose = np.array([0.0, -0.45, 0.0, -2.15, 0.0, 1.72, 0.78, 0.036], dtype=np.float32)
         amp = np.array([0.65, 0.40, 0.34, 0.44, 0.50, 0.36, 0.62, 0.018], dtype=np.float32)
@@ -564,14 +732,17 @@ async def seed_all() -> None:
                 seeded_episodes.append(ep)
                 continue
 
-            is_aloha = "aloha" in str(spec["robot"]).lower()
+            robot_key = str(spec["robot"]).lower()
+            urdf_key, joint_names, robot_dof = ROBOT_PROFILE_MAP.get(
+                robot_key, ("/robots/panda/panda_primitive.urdf", PANDA_JOINTS, 8)
+            )
             parquet_key = f"episodes/{spec['code']}/episode.parquet"
             pq_bytes = build_lerobot_parquet_bytes(
                 fps=spec["fps"],
                 duration_sec=spec["duration"],
                 seed=spec["seed"],
                 anomalies=spec["anomalies"],
-                dof=14 if is_aloha else 8,
+                dof=robot_dof,
             )
             storage_client.put_bytes(parquet_key, pq_bytes, content_type="application/octet-stream")
 
@@ -599,19 +770,15 @@ async def seed_all() -> None:
                 duration_sec=spec["duration"],
                 parquet_key=parquet_key,
                 video_keys=video_keys,
-                urdf_key=(
-                    "/robots/aloha/aloha_bimanual.urdf"
-                    if is_aloha
-                    else "/robots/panda/panda_primitive.urdf"
-                ),
-                joint_names=ALOHA_JOINTS if is_aloha else PANDA_JOINTS,
+                urdf_key=urdf_key,
+                joint_names=joint_names,
                 qa_status=spec["status"],
                 assigned_reviewer_id=(
                     reviewer_user.id if spec["status"] != QAStatus.PENDING else None
                 ),
                 metadata_json={
-                    "collector": "aloha_rig_02" if is_aloha else "teleop_rig_01",
-                    "seed_version": "2.1",
+                    "collector": f"{robot_key}_rig_01",
+                    "seed_version": "2.2",
                 },
             )
             db.add(ep)
@@ -954,6 +1121,10 @@ async def seed_all() -> None:
                     last_test_message="内网 VPC 直连校验通过（支持 HTTP 206 Range 与 Multipart 分片直传）",
                 )
             )
+
+        for ep in seeded_episodes:
+            if ep.org_id is None:
+                ep.org_id = org.id
 
         await db.commit()
 

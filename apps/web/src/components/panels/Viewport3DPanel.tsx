@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Boxes, Eye, EyeOff, GitFork, Radio, RotateCcw, Sparkles } from 'lucide-react';
 import { masterClock, type HighlightEvent } from '@/core/MasterClock';
 import type { PointCloudColorMode } from '@/core/PointCloudLayer';
+import {
+  detectRobotModelId,
+  getRobotModelSpec,
+  ROBOT_MODELS,
+  type RobotModelId,
+} from '@/core/RobotRegistry';
 import { SceneEngine, type CameraPreset } from '@/core/SceneEngine';
 import { useEpisodeStore } from '@/store/useEpisodeStore';
 import { usePerfStore } from '@/store/usePerfStore';
@@ -53,19 +59,16 @@ export function Viewport3DPanel() {
     timestampSec: null,
   });
   const [urdfStatus, setUrdfStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [robotOverride, setRobotOverride] = useState<'' | 'panda' | 'aloha'>('');
+  const [robotOverride, setRobotOverride] = useState<'' | RobotModelId>('');
 
-  // Auto-reset manual robot override when switching episodes so ALOHA/Franka always auto-match
+  // Auto-reset manual robot override when switching episodes so all 5 robots always auto-match
   useEffect(() => {
     setRobotOverride('');
   }, [activeMeta?.episodeId]);
 
-  const detectedRobotLabel =
-    activeMeta?.urdfUrl?.includes('aloha') ||
-    activeMeta?.robotType?.toLowerCase().includes('aloha') ||
-    (activeMeta?.jointNames?.length ?? 0) >= 12
-      ? 'ALOHA 14-DoF'
-      : 'Franka 7-DOF';
+  const detectedRobotLabel = getRobotModelSpec(
+    detectRobotModelId(activeMeta?.urdfUrl, activeMeta?.robotType, activeMeta?.jointNames),
+  ).shortLabel;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -113,12 +116,7 @@ export function Viewport3DPanel() {
     let cancelled = false;
     setUrdfStatus('loading');
 
-    const urdfOverrideUrl =
-      robotOverride === 'panda'
-        ? '/robots/panda/panda_primitive.urdf'
-        : robotOverride === 'aloha'
-          ? '/robots/aloha/aloha_bimanual.urdf'
-          : undefined;
+    const urdfOverrideUrl = robotOverride ? getRobotModelSpec(robotOverride).urdfUrl : undefined;
 
     engine
       .loadEpisodeRobot(buffer, localMeshUrls, urdfOverrideUrl)
@@ -176,13 +174,16 @@ export function Viewport3DPanel() {
         <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-surface-900/85 backdrop-blur-md border border-surface-700 rounded px-2 py-1 text-[11px] shadow-lg shadow-black/40">
           <select
             value={robotOverride}
-            onChange={(e) => setRobotOverride(e.target.value as '' | 'panda' | 'aloha')}
-            title="切换内置 3D 机器人运动学 URDF 模型"
+            onChange={(e) => setRobotOverride(e.target.value as '' | RobotModelId)}
+            title="切换内置 3D 机器人运动学 URDF 模型（支持 5 大主流机型）"
             className="bg-surface-850 border border-surface-700 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-200 focus:outline-none focus:border-violet-500"
           >
             <option value="">自动 · {detectedRobotLabel}</option>
-            <option value="panda">Franka Panda 7-DOF</option>
-            <option value="aloha">ALOHA 14-DoF 双臂</option>
+            {ROBOT_MODELS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
           </select>
           <div className="flex items-center gap-0.5 pl-0.5 pr-1 border-r border-surface-700">
             {PRESETS.map((p) => (

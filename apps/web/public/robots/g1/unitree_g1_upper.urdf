@@ -1,0 +1,422 @@
+<?xml version="1.0"?>
+<robot name="unitree_g1_upper">
+  <!-- Materials (Unitree G1 Titanium Silver + Obsidian Carbon + Electric Cyan Visor & Violet Left / Cyan Right Accents) -->
+  <material name="g1_titanium">
+    <color rgba="0.80 0.83 0.88 1.0"/>
+  </material>
+  <material name="g1_obsidian">
+    <color rgba="0.15 0.17 0.22 1.0"/>
+  </material>
+  <material name="g1_graphite">
+    <color rgba="0.28 0.31 0.38 1.0"/>
+  </material>
+  <material name="g1_visor">
+    <color rgba="0.14 0.86 0.96 1.0"/>
+  </material>
+  <material name="g1_left_accent">
+    <color rgba="0.58 0.38 0.96 1.0"/>
+  </material>
+  <material name="g1_right_accent">
+    <color rgba="0.14 0.82 0.92 1.0"/>
+  </material>
+
+  <!-- Standing Lower-Body Pedestal / Pelvis Base (ROS Z-up, rests on Z=0, pelvis at Z=0.76m) -->
+  <link name="pelvis">
+    <!-- Floor stability plate -->
+    <visual>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.22" length="0.03"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+    <!-- Dual standing leg columns -->
+    <visual>
+      <origin xyz="0 0.105 0.38" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.044" length="0.72"/>
+      </geometry>
+      <material name="g1_graphite"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.105 0.38" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.044" length="0.72"/>
+      </geometry>
+      <material name="g1_graphite"/>
+    </visual>
+    <!-- Knee accent rings -->
+    <visual>
+      <origin xyz="0 0.105 0.38" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.052" length="0.06"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.105 0.38" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.052" length="0.06"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+    <!-- Pelvis housing -->
+    <visual>
+      <origin xyz="0 0 0.76" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.16 0.28 0.11"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+  </link>
+
+  <!-- ==================== WAIST / TORSO (3-DoF) ==================== -->
+  <joint name="waist_yaw_joint" type="revolute">
+    <parent link="pelvis"/>
+    <child link="waist_yaw_link"/>
+    <origin xyz="0 0 0.82" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.6" upper="2.6" effort="88" velocity="6.0"/>
+  </joint>
+  <link name="waist_yaw_link">
+    <visual>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.068" length="0.06"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+  </link>
+
+  <joint name="waist_roll_joint" type="revolute">
+    <parent link="waist_yaw_link"/>
+    <child link="waist_roll_link"/>
+    <origin xyz="0 0 0.06" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.52" upper="0.52" effort="50" velocity="4.0"/>
+  </joint>
+  <link name="waist_roll_link">
+    <visual>
+      <origin xyz="0 0 0.02" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.06" length="0.04"/>
+      </geometry>
+      <material name="g1_graphite"/>
+    </visual>
+  </link>
+
+  <joint name="waist_pitch_joint" type="revolute">
+    <parent link="waist_roll_link"/>
+    <child link="torso_link"/>
+    <origin xyz="0 0 0.04" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.52" upper="0.52" effort="50" velocity="4.0"/>
+  </joint>
+  <link name="torso_link">
+    <!-- Main chest chassis -->
+    <visual>
+      <origin xyz="0 0 0.16" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.18 0.30 0.30"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+    <!-- Chest sensor core -->
+    <visual>
+      <origin xyz="0.092 0 0.18" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.014 0.14 0.14"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+    <!-- Neck column -->
+    <visual>
+      <origin xyz="0 0 0.34" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.06"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+    <!-- Humanoid Head + Glowing LiDAR Visor -->
+    <visual>
+      <origin xyz="0.01 0 0.435" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.14 0.125 0.145"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+    <visual>
+      <origin xyz="0.082 0 0.445" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.012 0.105 0.042"/>
+      </geometry>
+      <material name="g1_visor"/>
+    </visual>
+  </link>
+
+  <!-- ==================== LEFT ARM (7-DoF) ==================== -->
+  <joint name="left_shoulder_pitch_joint" type="revolute">
+    <parent link="torso_link"/>
+    <child link="left_shoulder_pitch_link"/>
+    <origin xyz="0 0.19 0.26" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.08" upper="2.67" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="left_shoulder_pitch_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.046" length="0.072"/>
+      </geometry>
+      <material name="g1_left_accent"/>
+    </visual>
+  </link>
+
+  <joint name="left_shoulder_roll_joint" type="revolute">
+    <parent link="left_shoulder_pitch_link"/>
+    <child link="left_shoulder_roll_link"/>
+    <origin xyz="0 0.042 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.58" upper="2.25" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="left_shoulder_roll_link">
+    <visual>
+      <origin xyz="0 0 -0.055" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.11"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+  </link>
+
+  <joint name="left_shoulder_yaw_joint" type="revolute">
+    <parent link="left_shoulder_roll_link"/>
+    <child link="left_upper_arm_link"/>
+    <origin xyz="0 0 -0.11" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.61" upper="2.61" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="left_upper_arm_link">
+    <visual>
+      <origin xyz="0 0 -0.08" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.032" length="0.16"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.16" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.056"/>
+      </geometry>
+      <material name="g1_left_accent"/>
+    </visual>
+  </link>
+
+  <joint name="left_elbow_joint" type="revolute">
+    <parent link="left_upper_arm_link"/>
+    <child link="left_forearm_link"/>
+    <origin xyz="0 0 -0.16" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.04" upper="2.09" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="left_forearm_link">
+    <visual>
+      <origin xyz="0.11 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.027" length="0.22"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+  </link>
+
+  <joint name="left_wrist_roll_joint" type="revolute">
+    <parent link="left_forearm_link"/>
+    <child link="left_wrist_roll_link"/>
+    <origin xyz="0.22 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.97" upper="1.97" effort="15" velocity="8.0"/>
+  </joint>
+  <link name="left_wrist_roll_link">
+    <visual>
+      <origin xyz="0.018 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.024" length="0.036"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+  </link>
+
+  <joint name="left_wrist_pitch_joint" type="revolute">
+    <parent link="left_wrist_roll_link"/>
+    <child link="left_wrist_pitch_link"/>
+    <origin xyz="0.036 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.61" upper="1.61" effort="10" velocity="8.0"/>
+  </joint>
+  <link name="left_wrist_pitch_link">
+    <visual>
+      <origin xyz="0.018 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.036 0.038 0.028"/>
+      </geometry>
+      <material name="g1_graphite"/>
+    </visual>
+  </link>
+
+  <joint name="left_wrist_yaw_joint" type="revolute">
+    <parent link="left_wrist_pitch_link"/>
+    <child link="left_hand_link"/>
+    <origin xyz="0.036 0 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.61" upper="1.61" effort="10" velocity="8.0"/>
+  </joint>
+  <link name="left_hand_link">
+    <visual>
+      <origin xyz="0.042 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.082 0.056 0.022"/>
+      </geometry>
+      <material name="g1_left_accent"/>
+    </visual>
+  </link>
+  <joint name="left_hand_eef_fixed" type="fixed">
+    <parent link="left_hand_link"/>
+    <child link="left_hand_eef"/>
+    <origin xyz="0.085 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="left_hand_eef"/>
+
+  <!-- ==================== RIGHT ARM (7-DoF) ==================== -->
+  <joint name="right_shoulder_pitch_joint" type="revolute">
+    <parent link="torso_link"/>
+    <child link="right_shoulder_pitch_link"/>
+    <origin xyz="0 -0.19 0.26" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.08" upper="2.67" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="right_shoulder_pitch_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.046" length="0.072"/>
+      </geometry>
+      <material name="g1_right_accent"/>
+    </visual>
+  </link>
+
+  <joint name="right_shoulder_roll_joint" type="revolute">
+    <parent link="right_shoulder_pitch_link"/>
+    <child link="right_shoulder_roll_link"/>
+    <origin xyz="0 -0.042 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-2.25" upper="1.58" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="right_shoulder_roll_link">
+    <visual>
+      <origin xyz="0 0 -0.055" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.11"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+  </link>
+
+  <joint name="right_shoulder_yaw_joint" type="revolute">
+    <parent link="right_shoulder_roll_link"/>
+    <child link="right_upper_arm_link"/>
+    <origin xyz="0 0 -0.11" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.61" upper="2.61" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="right_upper_arm_link">
+    <visual>
+      <origin xyz="0 0 -0.08" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.032" length="0.16"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.16" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.056"/>
+      </geometry>
+      <material name="g1_right_accent"/>
+    </visual>
+  </link>
+
+  <joint name="right_elbow_joint" type="revolute">
+    <parent link="right_upper_arm_link"/>
+    <child link="right_forearm_link"/>
+    <origin xyz="0 0 -0.16" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.04" upper="2.09" effort="25" velocity="6.0"/>
+  </joint>
+  <link name="right_forearm_link">
+    <visual>
+      <origin xyz="0.11 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.027" length="0.22"/>
+      </geometry>
+      <material name="g1_titanium"/>
+    </visual>
+  </link>
+
+  <joint name="right_wrist_roll_joint" type="revolute">
+    <parent link="right_forearm_link"/>
+    <child link="right_wrist_roll_link"/>
+    <origin xyz="0.22 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.97" upper="1.97" effort="15" velocity="8.0"/>
+  </joint>
+  <link name="right_wrist_roll_link">
+    <visual>
+      <origin xyz="0.018 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.024" length="0.036"/>
+      </geometry>
+      <material name="g1_obsidian"/>
+    </visual>
+  </link>
+
+  <joint name="right_wrist_pitch_joint" type="revolute">
+    <parent link="right_wrist_roll_link"/>
+    <child link="right_wrist_pitch_link"/>
+    <origin xyz="0.036 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.61" upper="1.61" effort="10" velocity="8.0"/>
+  </joint>
+  <link name="right_wrist_pitch_link">
+    <visual>
+      <origin xyz="0.018 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.036 0.038 0.028"/>
+      </geometry>
+      <material name="g1_graphite"/>
+    </visual>
+  </link>
+
+  <joint name="right_wrist_yaw_joint" type="revolute">
+    <parent link="right_wrist_pitch_link"/>
+    <child link="right_hand_link"/>
+    <origin xyz="0.036 0 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.61" upper="1.61" effort="10" velocity="8.0"/>
+  </joint>
+  <link name="right_hand_link">
+    <visual>
+      <origin xyz="0.042 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.082 0.056 0.022"/>
+      </geometry>
+      <material name="g1_right_accent"/>
+    </visual>
+  </link>
+  <joint name="right_hand_eef_fixed" type="fixed">
+    <parent link="right_hand_link"/>
+    <child link="right_hand_eef"/>
+    <origin xyz="0.085 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="right_hand_eef"/>
+</robot>

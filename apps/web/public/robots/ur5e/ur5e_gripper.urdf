@@ -1,0 +1,249 @@
+<?xml version="1.0"?>
+<robot name="ur5e_gripper">
+  <!-- Materials (Universal Robots Signature Brushed Aluminum + Cobalt Blue Joint Caps + Matte Graphite) -->
+  <material name="ur_aluminum">
+    <color rgba="0.78 0.81 0.86 1.0"/>
+  </material>
+  <material name="ur_dark">
+    <color rgba="0.16 0.18 0.23 1.0"/>
+  </material>
+  <material name="ur_blue">
+    <color rgba="0.14 0.48 0.86 1.0"/>
+  </material>
+  <material name="ur_steel">
+    <color rgba="0.34 0.38 0.45 1.0"/>
+  </material>
+  <material name="ur_tip">
+    <color rgba="0.96 0.52 0.12 1.0"/>
+  </material>
+
+  <!-- Industrial Pedestal Base (ROS Z-up, rests on Z=0) -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0.04" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.095" length="0.08"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.105" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.072" length="0.05"/>
+      </geometry>
+      <material name="ur_aluminum"/>
+    </visual>
+  </link>
+
+  <!-- Joint 1: shoulder_pan_joint -->
+  <joint name="shoulder_pan_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="shoulder_link"/>
+    <origin xyz="0 0 0.1625" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-6.2832" upper="6.2832" effort="150" velocity="3.14"/>
+  </joint>
+  <link name="shoulder_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.062" length="0.115"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.062" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.056" length="0.018"/>
+      </geometry>
+      <material name="ur_blue"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.068 0" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.056" length="0.11"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.128 0" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.052" length="0.016"/>
+      </geometry>
+      <material name="ur_blue"/>
+    </visual>
+  </link>
+
+  <!-- Joint 2: shoulder_lift_joint -->
+  <joint name="shoulder_lift_joint" type="revolute">
+    <parent link="shoulder_link"/>
+    <child link="upper_arm_link"/>
+    <origin xyz="0 0.135 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-6.2832" upper="6.2832" effort="150" velocity="3.14"/>
+  </joint>
+  <link name="upper_arm_link">
+    <visual>
+      <origin xyz="0 0 0.212" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.043" length="0.425"/>
+      </geometry>
+      <material name="ur_aluminum"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.02 0.425" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.052" length="0.105"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.036 0.425" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.048" length="0.016"/>
+      </geometry>
+      <material name="ur_blue"/>
+    </visual>
+  </link>
+
+  <!-- Joint 3: elbow_joint -->
+  <joint name="elbow_joint" type="revolute">
+    <parent link="upper_arm_link"/>
+    <child link="forearm_link"/>
+    <origin xyz="0 -0.092 0.425" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="3.1416" effort="150" velocity="3.14"/>
+  </joint>
+  <link name="forearm_link">
+    <visual>
+      <origin xyz="0 0 0.196" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.392"/>
+      </geometry>
+      <material name="ur_aluminum"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.02 0.392" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.044" length="0.09"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.028 0.392" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.04" length="0.015"/>
+      </geometry>
+      <material name="ur_blue"/>
+    </visual>
+  </link>
+
+  <!-- Joint 4: wrist_1_joint -->
+  <joint name="wrist_1_joint" type="revolute">
+    <parent link="forearm_link"/>
+    <child link="wrist_1_link"/>
+    <origin xyz="0 0.088 0.392" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-6.2832" upper="6.2832" effort="28" velocity="3.2"/>
+  </joint>
+  <link name="wrist_1_link">
+    <visual>
+      <origin xyz="0 0 0.048" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.036" length="0.096"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.098" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.033" length="0.014"/>
+      </geometry>
+      <material name="ur_blue"/>
+    </visual>
+  </link>
+
+  <!-- Joint 5: wrist_2_joint -->
+  <joint name="wrist_2_joint" type="revolute">
+    <parent link="wrist_1_link"/>
+    <child link="wrist_2_link"/>
+    <origin xyz="0 0 0.098" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-6.2832" upper="6.2832" effort="28" velocity="3.2"/>
+  </joint>
+  <link name="wrist_2_link">
+    <visual>
+      <origin xyz="0 0.042 0" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.035" length="0.088"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.088 0" rpy="1.5708 0 0"/>
+      <geometry>
+        <cylinder radius="0.032" length="0.014"/>
+      </geometry>
+      <material name="ur_blue"/>
+    </visual>
+  </link>
+
+  <!-- Joint 6: wrist_3_joint -->
+  <joint name="wrist_3_joint" type="revolute">
+    <parent link="wrist_2_link"/>
+    <child link="wrist_3_link"/>
+    <origin xyz="0 0.092 0" rpy="-1.5708 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-6.2832" upper="6.2832" effort="28" velocity="3.2"/>
+  </joint>
+  <link name="wrist_3_link">
+    <visual>
+      <origin xyz="0 0 0.024" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.032" length="0.048"/>
+      </geometry>
+      <material name="ur_aluminum"/>
+    </visual>
+    <!-- Robotiq-style parallel gripper housing -->
+    <visual>
+      <origin xyz="0 0 0.072" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.056 0.092 0.05"/>
+      </geometry>
+      <material name="ur_steel"/>
+    </visual>
+    <!-- Left static jaw -->
+    <visual>
+      <origin xyz="0 0.034 0.128" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.022 0.014 0.068"/>
+      </geometry>
+      <material name="ur_dark"/>
+    </visual>
+  </link>
+
+  <!-- Joint 7: gripper_joint (actuated parallel finger) -->
+  <joint name="gripper_joint" type="prismatic">
+    <parent link="wrist_3_link"/>
+    <child link="ur5e_gripper_finger"/>
+    <origin xyz="0 -0.01 0.128" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="0.045" effort="40" velocity="0.25"/>
+  </joint>
+  <link name="ur5e_gripper_finger">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.022 0.014 0.068"/>
+      </geometry>
+      <material name="ur_tip"/>
+    </visual>
+  </link>
+
+  <joint name="ur5e_eef_fixed" type="fixed">
+    <parent link="wrist_3_link"/>
+    <child link="ur5e_eef"/>
+    <origin xyz="0 0 0.155" rpy="0 0 0"/>
+  </joint>
+  <link name="ur5e_eef"/>
+</robot>

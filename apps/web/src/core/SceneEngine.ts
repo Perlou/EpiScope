@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointCloudLayer } from './PointCloudLayer';
+import {
+  detectRobotModelId,
+  getRobotModelSpec,
+  type RobotModelId,
+} from './RobotRegistry';
 import { TfTreeLayer } from './TfTreeLayer';
 import { UrdfRig } from './UrdfRig';
 import type { TimelineBuffer } from './TimelineBuffer';
@@ -31,6 +36,7 @@ export class SceneEngine {
   private pedestalMat: THREE.MeshStandardMaterial | null = null;
   private gridHelper: THREE.GridHelper | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
+  private activeRobotModel: RobotModelId = 'panda';
 
   private readonly resizeObserver: ResizeObserver;
   private rafId: number | null = null;
@@ -185,10 +191,19 @@ export class SceneEngine {
     localMeshUrls?: Record<string, string>,
     urdfOverrideUrl?: string,
   ): Promise<void> {
-    await this.rig.loadUrdf(urdfOverrideUrl || buffer.payload.urdfUrl, localMeshUrls);
+    const resolvedUrl = urdfOverrideUrl || buffer.payload.urdfUrl;
+    const nextModel = detectRobotModelId(resolvedUrl, undefined, buffer.payload.jointNames);
+    const modelChanged = nextModel !== this.activeRobotModel;
+    this.activeRobotModel = nextModel;
+
+    await this.rig.loadUrdf(resolvedUrl, localMeshUrls);
     this.rig.bindJointNames(buffer.payload.jointNames);
     this.rig.bakeEefTrajectory(buffer);
     this.tfTree.attachRobot(this.rig.getRobot());
+
+    if (modelChanged) {
+      this.setCameraPreset('isometric');
+    }
   }
 
   public applyPoseAndSyncTf(angles: Float32Array): void {
@@ -198,20 +213,23 @@ export class SceneEngine {
   }
 
   public setCameraPreset(preset: CameraPreset): void {
-    this.controls.target.set(0.15, 0.42, 0.0);
+    const spec = getRobotModelSpec(this.activeRobotModel);
+    const [tx, ty, tz] = spec.cameraTarget;
+    const s = spec.cameraScale;
+    this.controls.target.set(tx, ty, tz);
     switch (preset) {
       case 'front':
-        this.camera.position.set(1.65, 0.55, 0.0);
+        this.camera.position.set(tx + 1.5 * s, ty + 0.14 * s, tz);
         break;
       case 'side':
-        this.camera.position.set(0.2, 0.55, 1.65);
+        this.camera.position.set(tx + 0.05 * s, ty + 0.14 * s, tz + 1.65 * s);
         break;
       case 'top':
-        this.camera.position.set(0.2, 2.05, 0.01);
+        this.camera.position.set(tx + 0.05 * s, ty + 1.65 * s, tz + 0.01);
         break;
       case 'isometric':
       default:
-        this.camera.position.set(1.25, 0.95, 1.35);
+        this.camera.position.set(tx + 1.1 * s, ty + 0.55 * s, tz + 1.35 * s);
         break;
     }
     this.controls.update();

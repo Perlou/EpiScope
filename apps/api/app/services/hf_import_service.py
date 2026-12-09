@@ -90,6 +90,15 @@ HF_DATASET_PRESETS: tuple[HfDatasetPreset, ...] = (
         default_count=2,
     ),
     HfDatasetPreset(
+        repo="lerobot/svla_so100_pickplace",
+        title="LeRobot SO-100 桌面抓取放置（6-DoF 开源臂）",
+        description="HuggingFace 官方开源低成本 SO-100 桌面臂数据集 · 自动匹配 3D SO-100 URDF",
+        robot_type="so100",
+        dof=6,
+        fps=30.0,
+        default_count=2,
+    ),
+    HfDatasetPreset(
         repo="lerobot/pusht",
         title="Push-T 平面推块基准任务",
         description="具身智能经典 Diffusion Policy 基准数据集 · 10Hz 状态与顶视相机视频",
@@ -121,17 +130,44 @@ def parse_lerobot_meta(info: dict[str, Any], repo: str) -> dict[str, Any]:
     shape = state_feat.get("shape") or []
     dof = int(shape[0]) if isinstance(shape, list) and shape else len(joint_names)
 
-    if not robot_type or robot_type.lower() == "aloha":
-        lower_repo = repo.lower()
-        if "aloha" in lower_repo or "aloha" in robot_type.lower() or dof >= 14:
-            robot_type = "aloha_bimanual"
-        elif not robot_type:
-            robot_type = "franka_panda"
+    lower_repo = repo.lower()
+    lower_rt = robot_type.lower()
+    lower_joints = {n.lower() for n in joint_names}
 
-    is_aloha = "aloha" in robot_type.lower() or "aloha" in repo.lower() or dof >= 14
-    urdf_key = (
-        "/robots/aloha/aloha_bimanual.urdf" if is_aloha else "/robots/panda/panda_primitive.urdf"
-    )
+    if (
+        "unitree" in lower_repo
+        or "unitree" in lower_rt
+        or "_g1" in lower_repo
+        or lower_rt in ("g1", "unitree_g1")
+        or "waist_yaw_joint" in lower_joints
+    ):
+        robot_type = "unitree_g1"
+        urdf_key = "/robots/g1/unitree_g1_upper.urdf"
+    elif (
+        "ur5" in lower_repo
+        or "ur5" in lower_rt
+        or "ur10" in lower_rt
+        or "shoulder_pan_joint" in lower_joints
+    ):
+        robot_type = "ur5e"
+        urdf_key = "/robots/ur5e/ur5e_gripper.urdf"
+    elif (
+        "so100" in lower_repo
+        or "so-100" in lower_repo
+        or "so101" in lower_repo
+        or "so100" in lower_rt
+        or "so101" in lower_rt
+        or "elbow_flex" in lower_joints
+    ):
+        robot_type = "so100"
+        urdf_key = "/robots/so100/so100_arm.urdf"
+    elif "aloha" in lower_repo or "aloha" in lower_rt or dof >= 14:
+        robot_type = "aloha_bimanual"
+        urdf_key = "/robots/aloha/aloha_bimanual.urdf"
+    else:
+        if not robot_type:
+            robot_type = "franka_panda"
+        urdf_key = "/robots/panda/panda_primitive.urdf"
 
     camera_keys: list[str] = []
     for k, feat in features.items():

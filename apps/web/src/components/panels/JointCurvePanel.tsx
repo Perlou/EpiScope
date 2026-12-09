@@ -9,7 +9,8 @@ import { useThemeStore } from '@/store/useThemeStore';
 
 const EXPR_PRESETS = ['vel(obs[2])', 'act[4] - obs[4]', 'abs(act[2] - obs[2])'];
 
-const ALOHA_SHORT_LABELS: Record<string, string> = {
+const COMPACT_JOINT_LABELS: Record<string, string> = {
+  // ALOHA 14-DoF
   left_waist: 'L腰',
   left_shoulder: 'L肩',
   left_elbow: 'L肘',
@@ -24,11 +25,43 @@ const ALOHA_SHORT_LABELS: Record<string, string> = {
   right_wrist_angle: 'R腕',
   right_wrist_rotate: 'R旋',
   right_gripper: 'R爪',
+  // UR5e 7-DoF
+  shoulder_pan_joint: '盘',
+  shoulder_lift_joint: '肩',
+  elbow_joint: '肘',
+  wrist_1_joint: '腕1',
+  wrist_2_joint: '腕2',
+  wrist_3_joint: '腕3',
+  gripper_joint: '爪',
+  // SO-100 6-DoF
+  shoulder_pan: '盘',
+  shoulder_lift: '肩',
+  elbow_flex: '肘',
+  wrist_flex: '腕',
+  wrist_roll: '旋',
+  // Unitree G1 17-DoF
+  waist_yaw_joint: '腰偏',
+  waist_roll_joint: '腰滚',
+  waist_pitch_joint: '腰俯',
+  left_shoulder_pitch_joint: 'L肩俯',
+  left_shoulder_roll_joint: 'L肩滚',
+  left_shoulder_yaw_joint: 'L肩偏',
+  left_elbow_joint: 'L肘',
+  left_wrist_roll_joint: 'L腕滚',
+  left_wrist_pitch_joint: 'L腕俯',
+  left_wrist_yaw_joint: 'L腕偏',
+  right_shoulder_pitch_joint: 'R肩俯',
+  right_shoulder_roll_joint: 'R肩滚',
+  right_shoulder_yaw_joint: 'R肩偏',
+  right_elbow_joint: 'R肘',
+  right_wrist_roll_joint: 'R腕滚',
+  right_wrist_pitch_joint: 'R腕俯',
+  right_wrist_yaw_joint: 'R腕偏',
 };
 
 export function formatCompactJointLabel(name: string, index: number): string {
   const lower = name.toLowerCase();
-  if (ALOHA_SHORT_LABELS[lower]) return ALOHA_SHORT_LABELS[lower];
+  if (COMPACT_JOINT_LABELS[lower]) return COMPACT_JOINT_LABELS[lower];
   if (lower === 'panda_finger_joint1' || lower === 'gripper') return '夹爪';
   const pandaMatch = lower.match(/^panda_joint(\d+)$/);
   if (pandaMatch) return `J${pandaMatch[1]}`;
@@ -138,7 +171,8 @@ export function JointCurvePanel() {
   };
 
   const jointNames = activeMeta?.jointNames ?? [];
-  const isBimanual = jointNames.length >= 12;
+  const isHumanoid = jointNames.length >= 16;
+  const isBimanual = jointNames.length >= 12 && !isHumanoid;
   const exprBarVisible = showExprBar || customExpressions.length > 0;
 
   return (
@@ -150,6 +184,42 @@ export function JointCurvePanel() {
             <Activity className="w-3.5 h-3.5 text-violet-400" />
             关节
           </span>
+          {isHumanoid && (
+            <div className="inline-flex items-center rounded border border-surface-700 bg-surface-950 p-0.5 mr-1 text-[10px]">
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([0, 3, 6, 10, 13])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="显示腰部与双臂核心肩肘关节"
+              >
+                精选
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([0, 1, 2])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="仅显示腰部躯干 3 轴"
+              >
+                躯干
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([3, 4, 5, 6, 7, 8, 9])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="仅显示左臂 7 轴"
+              >
+                左臂
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedJointIndices([10, 11, 12, 13, 14, 15, 16])}
+                className="px-1.5 py-0 rounded text-zinc-300 hover:bg-surface-800"
+                title="仅显示右臂 7 轴"
+              >
+                右臂
+              </button>
+            </div>
+          )}
           {isBimanual && (
             <div className="inline-flex items-center rounded border border-surface-700 bg-surface-950 p-0.5 mr-1 text-[10px]">
               <button

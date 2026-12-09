@@ -53,6 +53,28 @@ def test_parse_lerobot_v3_and_v2_metadata() -> None:
     assert meta_v2["is_v3"] is False
     assert meta_v2["urdf_key"] == "/robots/panda/panda_primitive.urdf"
 
+    # Extended built-in URDF auto-routing: SO-100, UR5e, Unitree G1
+    so100_meta = parse_lerobot_meta(
+        {"fps": 30, "robot_type": "so100", "features": {"observation.state": {"shape": [6]}}},
+        "lerobot/svla_so100_pickplace",
+    )
+    assert so100_meta["robot_type"] == "so100"
+    assert so100_meta["urdf_key"] == "/robots/so100/so100_arm.urdf"
+
+    ur5e_meta = parse_lerobot_meta(
+        {"fps": 30, "robot_type": "ur5e", "features": {"observation.state": {"shape": [7]}}},
+        "acme/ur5e_bin_pick",
+    )
+    assert ur5e_meta["robot_type"] == "ur5e"
+    assert ur5e_meta["urdf_key"] == "/robots/ur5e/ur5e_gripper.urdf"
+
+    g1_meta = parse_lerobot_meta(
+        {"fps": 50, "robot_type": "unitree_g1", "features": {"observation.state": {"shape": [17]}}},
+        "unitree/g1_box_handover",
+    )
+    assert g1_meta["robot_type"] == "unitree_g1"
+    assert g1_meta["urdf_key"] == "/robots/g1/unitree_g1_upper.urdf"
+
 
 def test_split_v3_packed_parquet_rezeros_timestamps_and_tracks_video_offsets() -> None:
     # Pack 2 episodes (10 frames each @ 50Hz => 0.2s per episode) into a single v3 Parquet

@@ -4,26 +4,51 @@ import URDFLoader, { type URDFJoint, type URDFRobot } from 'urdf-loader';
 import type { TimelineBuffer } from './TimelineBuffer';
 
 const CROSS_ROBOT_ALIASES: Record<string, string[]> = {
-  panda_joint1: ['left_waist'],
-  panda_joint2: ['left_shoulder'],
-  panda_joint3: ['left_elbow'],
-  panda_joint4: ['right_waist'],
-  panda_joint5: ['right_shoulder'],
-  panda_joint6: ['right_elbow'],
-  panda_joint7: ['right_wrist_rotate'],
-  panda_finger_joint1: ['left_gripper', 'right_gripper'],
-  left_waist: ['panda_joint1'],
-  left_shoulder: ['panda_joint2'],
-  left_elbow: ['panda_joint3'],
-  left_forearm_roll: ['panda_joint4'],
-  left_wrist_angle: ['panda_joint5'],
-  left_wrist_rotate: ['panda_joint6'],
-  left_gripper: ['panda_finger_joint1'],
-  right_waist: ['panda_joint1'],
-  right_shoulder: ['panda_joint2'],
-  right_elbow: ['panda_joint3'],
-  right_wrist_rotate: ['panda_joint7'],
-  gripper: ['panda_finger_joint1', 'left_gripper'],
+  // Panda -> ALOHA / UR5e / SO-100 / Unitree G1
+  panda_joint1: ['shoulder_pan_joint', 'shoulder_pan', 'left_waist', 'waist_yaw_joint'],
+  panda_joint2: ['shoulder_lift_joint', 'shoulder_lift', 'left_shoulder', 'left_shoulder_pitch_joint'],
+  panda_joint3: ['elbow_joint', 'elbow_flex', 'left_elbow', 'left_elbow_joint'],
+  panda_joint4: ['wrist_1_joint', 'wrist_flex', 'right_waist', 'right_shoulder_pitch_joint'],
+  panda_joint5: ['wrist_2_joint', 'wrist_roll', 'right_shoulder', 'right_elbow_joint'],
+  panda_joint6: ['wrist_3_joint', 'right_elbow', 'left_wrist_pitch_joint'],
+  panda_joint7: ['right_wrist_rotate', 'right_wrist_pitch_joint'],
+  panda_finger_joint1: ['gripper_joint', 'gripper', 'left_gripper', 'right_gripper'],
+  // ALOHA -> Panda / G1 / UR5e / SO-100
+  left_waist: ['left_shoulder_yaw_joint', 'panda_joint1', 'shoulder_pan_joint', 'shoulder_pan'],
+  left_shoulder: ['left_shoulder_pitch_joint', 'panda_joint2', 'shoulder_lift_joint', 'shoulder_lift'],
+  left_elbow: ['left_elbow_joint', 'panda_joint3', 'elbow_joint', 'elbow_flex'],
+  left_forearm_roll: ['left_wrist_roll_joint', 'panda_joint4', 'wrist_1_joint'],
+  left_wrist_angle: ['left_wrist_pitch_joint', 'panda_joint5', 'wrist_2_joint', 'wrist_flex'],
+  left_wrist_rotate: ['left_wrist_yaw_joint', 'panda_joint6', 'wrist_3_joint', 'wrist_roll'],
+  left_gripper: ['panda_finger_joint1', 'gripper_joint', 'gripper'],
+  right_waist: ['right_shoulder_yaw_joint', 'panda_joint1'],
+  right_shoulder: ['right_shoulder_pitch_joint', 'panda_joint2'],
+  right_elbow: ['right_elbow_joint', 'panda_joint3'],
+  right_forearm_roll: ['right_wrist_roll_joint', 'panda_joint4'],
+  right_wrist_angle: ['right_wrist_pitch_joint', 'panda_joint5'],
+  right_wrist_rotate: ['right_wrist_yaw_joint', 'panda_joint7'],
+  right_gripper: ['panda_finger_joint1', 'gripper_joint', 'gripper'],
+  // UR5e -> Panda / SO-100 / ALOHA / G1
+  shoulder_pan_joint: ['panda_joint1', 'shoulder_pan', 'left_waist', 'waist_yaw_joint'],
+  shoulder_lift_joint: ['panda_joint2', 'shoulder_lift', 'left_shoulder', 'left_shoulder_pitch_joint'],
+  elbow_joint: ['panda_joint3', 'elbow_flex', 'left_elbow', 'left_elbow_joint'],
+  wrist_1_joint: ['panda_joint4', 'wrist_flex', 'left_wrist_angle', 'left_wrist_pitch_joint'],
+  wrist_2_joint: ['panda_joint5', 'wrist_roll', 'left_wrist_rotate', 'left_wrist_yaw_joint'],
+  wrist_3_joint: ['panda_joint6', 'left_forearm_roll', 'left_wrist_roll_joint'],
+  gripper_joint: ['panda_finger_joint1', 'gripper', 'left_gripper'],
+  // SO-100 -> Panda / UR5e / ALOHA
+  shoulder_pan: ['shoulder_pan_joint', 'panda_joint1', 'left_waist'],
+  shoulder_lift: ['shoulder_lift_joint', 'panda_joint2', 'left_shoulder'],
+  elbow_flex: ['elbow_joint', 'panda_joint3', 'left_elbow'],
+  wrist_flex: ['wrist_1_joint', 'panda_joint5', 'left_wrist_angle'],
+  wrist_roll: ['wrist_3_joint', 'panda_joint6', 'left_wrist_rotate'],
+  gripper: ['gripper_joint', 'panda_finger_joint1', 'left_gripper'],
+  // Unitree G1 -> ALOHA / Panda / UR5e
+  waist_yaw_joint: ['panda_joint1', 'shoulder_pan_joint'],
+  left_shoulder_pitch_joint: ['left_shoulder', 'panda_joint2', 'shoulder_lift_joint'],
+  left_elbow_joint: ['left_elbow', 'panda_joint3', 'elbow_joint'],
+  right_shoulder_pitch_joint: ['right_shoulder', 'panda_joint4'],
+  right_elbow_joint: ['right_elbow', 'panda_joint6'],
 };
 
 /**
@@ -185,8 +210,13 @@ export class UrdfRig {
 
     this.eefLink =
       robot.links['panda_eef'] ??
+      robot.links['ur5e_eef'] ??
+      robot.links['so100_eef'] ??
+      robot.links['right_hand_eef'] ??
+      robot.links['left_hand_eef'] ??
       robot.links['right_eef'] ??
       robot.links['left_eef'] ??
+      robot.links['tool0'] ??
       robot.links['panda_hand'] ??
       robot.links['ee_link'] ??
       null;

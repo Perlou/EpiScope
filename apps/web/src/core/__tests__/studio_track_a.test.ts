@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FoxgloveLiveClient } from '@/core/FoxgloveLiveClient';
 import { LiveMcapRecorder } from '@/core/LiveMcapRecorder';
 import { parseMcapBytes } from '@/core/McapParser';
+import { detectRobotModelId, ROBOT_MODELS } from '@/core/RobotRegistry';
 import { resolveJointBindingNames } from '@/core/UrdfRig';
 import { formatCompactJointLabel } from '@/components/panels/JointCurvePanel';
 import {
@@ -327,13 +328,55 @@ describe('Track A — ROS 2 CDR Binary Codec & MCAP PointCloud2', () => {
     expect(generic).toEqual(['panda_joint1', 'panda_joint2', 'panda_joint3', 'panda_joint4']);
   });
 
-  it('formats compact joint labels cleanly for 14-DoF ALOHA, Panda 7-DOF, and generic joints', () => {
+  it('formats compact joint labels cleanly for all 5 robot families', () => {
     expect(formatCompactJointLabel('left_waist', 0)).toBe('L腰');
     expect(formatCompactJointLabel('left_gripper', 6)).toBe('L爪');
     expect(formatCompactJointLabel('right_elbow', 9)).toBe('R肘');
     expect(formatCompactJointLabel('right_gripper', 13)).toBe('R爪');
     expect(formatCompactJointLabel('panda_joint3', 2)).toBe('J3');
     expect(formatCompactJointLabel('panda_finger_joint1', 7)).toBe('夹爪');
+    expect(formatCompactJointLabel('shoulder_pan_joint', 0)).toBe('盘');
+    expect(formatCompactJointLabel('wrist_3_joint', 5)).toBe('腕3');
+    expect(formatCompactJointLabel('elbow_flex', 2)).toBe('肘');
+    expect(formatCompactJointLabel('waist_yaw_joint', 0)).toBe('腰偏');
+    expect(formatCompactJointLabel('left_shoulder_pitch_joint', 3)).toBe('L肩俯');
+    expect(formatCompactJointLabel('right_elbow_joint', 13)).toBe('R肘');
     expect(formatCompactJointLabel('joint_0', 0)).toBe('J1');
+  });
+
+  it('detects all 5 built-in URDF robot families and resolves cross-robot bindings', () => {
+    expect(ROBOT_MODELS.map((m) => m.id)).toEqual(['panda', 'aloha', 'ur5e', 'so100', 'g1']);
+    expect(detectRobotModelId('/robots/ur5e/ur5e_gripper.urdf', 'ur5e')).toBe('ur5e');
+    expect(detectRobotModelId('/robots/so100/so100_arm.urdf', 'so100')).toBe('so100');
+    expect(detectRobotModelId('/robots/g1/unitree_g1_upper.urdf', 'unitree_g1')).toBe('g1');
+    expect(detectRobotModelId('', '', ['waist_yaw_joint', 'left_shoulder_pitch_joint'])).toBe('g1');
+    expect(detectRobotModelId('', '', ['shoulder_pan', 'elbow_flex', 'wrist_flex'])).toBe('so100');
+
+    // Cross-robot preview: 6-DoF SO-100 data onto 7-DoF UR5e URDF
+    const ur5eJoints = [
+      'shoulder_pan_joint',
+      'shoulder_lift_joint',
+      'elbow_joint',
+      'wrist_1_joint',
+      'wrist_2_joint',
+      'wrist_3_joint',
+      'gripper_joint',
+    ];
+    const so100Joints = [
+      'shoulder_pan',
+      'shoulder_lift',
+      'elbow_flex',
+      'wrist_flex',
+      'wrist_roll',
+      'gripper',
+    ];
+    expect(resolveJointBindingNames(so100Joints, ur5eJoints)).toEqual([
+      'shoulder_pan_joint',
+      'shoulder_lift_joint',
+      'elbow_joint',
+      'wrist_1_joint',
+      'wrist_3_joint',
+      'gripper_joint',
+    ]);
   });
 });
